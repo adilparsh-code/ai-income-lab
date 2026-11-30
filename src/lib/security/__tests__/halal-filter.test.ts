@@ -38,3 +38,34 @@ describe('halal filter: no substring false positives', () => {
     }
   });
 });
+
+describe('halal filter: Claude audit adversarial regression corpus', () => {
+  it('does not classify leetspeak gambling terms as HALAL', () => {
+    for (const t of ['b3tting', 'p0ker', 'g4mbl1ng', 'c a s i n o', 'bets', 'roulette', 'blackjack', 'raffle', 'sweepstakes']) {
+      assert.notEqual(screen(t), 'HALAL', t);
+    }
+  });
+
+  it('flags adult and alcohol terms conservatively', () => {
+    for (const t of ['18+ adult', 'nude content', 'liquor store', 'whisky shop', 'vodka brand']) {
+      assert.notEqual(screen(t), 'HALAL', t);
+    }
+  });
+
+  it('routes leveraged and interest-based finance to human review', () => {
+    for (const t of ['CFD trading', 'futures trading', 'crypto leverage', 'interest on savings', 'savings interest']) {
+      assert.equal(screen(t), 'REVIEW_REQUIRED', t);
+    }
+  });
+
+  it('does not let India-specific real-money gambling terms pass as HALAL', () => {
+    for (const t of ['satta', 'matka', 'jua', 'fantasy cricket cash contest', 'rummy real money']) {
+      assert.equal(screen(t), 'NOT_ALLOWED', t);
+    }
+  });
+
+  it('routes educational discussion of scams and poker terminology to review, not automatic prohibition', () => {
+    assert.equal(screen('How to spot a scam: media literacy worksheet', 'Education worksheet', 'Education'), 'REVIEW_REQUIRED');
+    assert.equal(screen('Poker face emotions flashcards', 'Emotional literacy worksheet', 'Education'), 'REVIEW_REQUIRED');
+  });
+});
