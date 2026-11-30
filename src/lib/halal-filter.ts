@@ -45,7 +45,7 @@ const REVIEW_REQUIRED_KEYWORDS = [
   'insurance', 'conventional banking',
   'cfd', 'cfds', 'futures', 'leverage', 'crypto leverage',
   'poker', 'scam', 'fraud',
-  'alcohol', 'liquor', 'whisky', 'whiskey', 'vodka', 'wine', 'beer', 'spirits', 'brewery',
+  'adult', 'alcohol', 'liquor', 'whisky', 'whiskey', 'vodka', 'wine', 'beer', 'spirits', 'brewery',
   'tobacco', 'cigarette', 'vaping', 'vape',
   'pork', 'ham', 'bacon',
   'entertainment', 'music streaming', 'dating',
