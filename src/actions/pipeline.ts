@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { runPipeline } from '@/lib/ruflo/orchestrator';
 import { evaluateHalalExecution } from '@/lib/halal-execution-gate';
 import type { PipelineRequest, PipelineRunResult } from '@/lib/ruflo/orchestrator';
-import { PIPELINE_ORDER } from '@/lib/ruflo/pipeline-logic';
+import { PIPELINE_ORDER, computeStageProgress, collectFindings, classifyRunProvenance } from '@/lib/ruflo/pipeline-logic';
 import { logger } from '@/lib/server-log';
 import { requireAdminAction } from '@/lib/agency/action-guard';
 
@@ -87,39 +87,34 @@ export async function executePipelineRun(
     opportunityId: input.opportunityId,
   });
   if (!gate.allowed) {
+    const blocked = gate.status === 'NOT_ALLOWED';
+    const emptyFindings = collectFindings([]);
+    const progress = computeStageProgress([]);
     return {
       ok: true,
       run: {
-        status: gate.status === 'NOT_ALLOWED' ? 'BLOCKED' : 'HUMAN_REVIEW',
+        status: blocked ? 'BLOCKED' : 'HUMAN_REVIEW',
         opportunityId: input.opportunityId,
         objective: input.objective,
         lifecycleStage: 'RESEARCH',
         lifecycleRationale: 'Pipeline was stopped before execution by the halal compliance gate.',
         steps: [],
-        progress: PIPELINE_ORDER.map((stage) => ({
-          stage,
+        progress: progress.map((stage) => ({
+          ...stage,
           state: 'SKIPPED',
-          note: gate.status === 'NOT_ALLOWED'
-            ? 'Not run: opportunity or objective was blocked by halal screening.'
+          note: blocked
+            ? 'Not run: prohibited activity was identified by halal screening.'
             : 'Not run: qualified human halal review is required.',
         })),
         experimentPlan: [],
-        findings: {
-          risks: [],
-          assumptions: [],
-          recommendations: [],
-          nextBestActions: [],
-          evidence: [],
-          aiTotals: { inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0, liveSteps: 0, fallbackSteps: 0 },
-          provenanceCounts: {},
-        },
-        provenance: 'MOCKED',
-        executionTime: 0,
-        reasoning: gate.status === 'NOT_ALLOWED'
+        findings: emptyFindings,
+        provenance: classifyRunProvenance([]),
+        reasoning: blocked
           ? 'Pipeline blocked by halal compliance screening; no agent or AI provider was invoked.'
           : 'Pipeline held for qualified human review; no agent or AI provider was invoked. ' + gate.reasons.join('; '),
-        humanReviewRequired: gate.status === 'REVIEW_REQUIRED',
-      } satisfies PipelineRunResult,
+        humanReviewRequired: !blocked,
+        executionTime: 0,
+      },
     };
   }
 
