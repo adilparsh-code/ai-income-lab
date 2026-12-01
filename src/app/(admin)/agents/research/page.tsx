@@ -62,8 +62,8 @@ export default function ResearchAgentPage() {
 
       const data = await response.json();
       
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to execute research');
+      if (!response.ok || !data.success) {
+        throw new Error(data.reasoning || data.error || 'Failed to execute research');
       }
 
       setResult(data.output);
