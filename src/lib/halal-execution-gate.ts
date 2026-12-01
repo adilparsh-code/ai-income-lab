@@ -13,6 +13,8 @@ export interface HalalExecutionInput {
   monetizationMethod?: string;
   extraText?: string;
   opportunityId?: string;
+  /** Optional deterministic test seam; production callers use the real Prisma lookup. */
+  lookupOpportunity?: (id: string) => Promise<OpportunitySafetyRecord | null>;
 }
 
 interface OpportunitySafetyRecord {
@@ -37,7 +39,7 @@ export async function evaluateHalalExecution(
   let opportunity: OpportunitySafetyRecord | null = null;
   if (input.opportunityId) {
     try {
-      opportunity = await db.opportunity.findUnique({
+      opportunity = await (input.lookupOpportunity ?? ((id) => db.opportunity.findUnique({
         where: { id: input.opportunityId },
         select: {
           id: true,
@@ -48,7 +50,7 @@ export async function evaluateHalalExecution(
           monetizationMethod: true,
           halalStatus: true,
         },
-      });
+      })) (input.opportunityId);
     } catch {
       return {
         allowed: false,
