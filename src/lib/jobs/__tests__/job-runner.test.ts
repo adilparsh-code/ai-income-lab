@@ -259,6 +259,19 @@ describe('halal gating (Phase 4.5.2)', () => {
     assert.equal(agentCalled, false);
   });
 
+  it('holds unlinked REVIEW_REQUIRED payloads before agent dispatch', async () => {
+    const { db } = fakeDb();
+    let agentCalled = false;
+    const outcome = await runJob('RESEARCH', {
+      researchObjective: 'Evaluate a conventional finance product',
+    }, 'c-safety-unlinked-review', {
+      db,
+      executeAgentJob: async () => { agentCalled = true; throw new Error('must not run'); },
+    });
+    assert.equal(outcome.status, 'HUMAN_REVIEW');
+    assert.equal(agentCalled, false);
+  });
+
   it('upgrades to BLOCKED when the payload itself screens as NOT_ALLOWED (no opportunity)', async () => {
     const { db } = fakeDb();
     const outcome = await runJob('RESEARCH', { researchObjective: 'Launch a gambling and betting affiliate site' }, 'c7',
