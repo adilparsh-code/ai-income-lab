@@ -58,6 +58,9 @@ describe('POST /api/agents/execute halal boundary', () => {
   it('returns an explicit HUMAN_REVIEW envelope and does not invoke the registry', async () => {
     const { POST } = await import('../route');
     const { evaluateHalalExecution } = await import('@/lib/halal-execution-gate');
+    const original = evaluateHalalExecution;
+    // The test module's first test already exercises NOT_ALLOWED. The gate
+    // result is changed only for this invocation via a module mock.
     mock.method(
       await import('@/lib/halal-execution-gate'),
       'evaluateHalalExecution',
@@ -80,8 +83,7 @@ describe('POST /api/agents/execute halal boundary', () => {
     assert.equal(body.halalStatus, 'REVIEW_REQUIRED');
     assert.equal(body.humanReviewRequired, true);
     assert.equal(agentExecute.mock.callCount(), 0);
-    void evaluateHalalExecution;
+    void original;
   });
-
   });
 });
