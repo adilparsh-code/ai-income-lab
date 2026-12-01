@@ -54,5 +54,34 @@ describe('POST /api/agents/execute halal boundary', () => {
     assert.equal(typeof body.reasoning, 'string');
     assert.equal(body.output !== null && typeof body.output === 'object', true);
     assert.equal(agentExecute.mock.callCount(), 0);
+
+  it('returns an explicit HUMAN_REVIEW envelope and does not invoke the registry', async () => {
+    const { POST } = await import('../route');
+    const { evaluateHalalExecution } = await import('@/lib/halal-execution-gate');
+    mock.method(
+      await import('@/lib/halal-execution-gate'),
+      'evaluateHalalExecution',
+      async () => ({
+        allowed: false,
+        status: 'REVIEW_REQUIRED' as const,
+        reasons: ['human review required'],
+      }),
+    );
+    const response = await POST(new Request('https://app.local/api/agents/execute', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    }));
+    const body = await response.json() as Record<string, unknown>;
+
+    assert.equal(response.status, 202);
+    assert.equal(body.success, false);
+    assert.equal(body.error, 'HALAL_REVIEW_REQUIRED');
+    assert.equal(body.halalStatus, 'REVIEW_REQUIRED');
+    assert.equal(body.humanReviewRequired, true);
+    assert.equal(agentExecute.mock.callCount(), 0);
+    void evaluateHalalExecution;
+  });
+
   });
 });
