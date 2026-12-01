@@ -59,7 +59,7 @@ export async function POST(request: Request) {
     agentRequest.action,
     ...Object.values(agentRequest.input).filter((value): value is string => typeof value === 'string'),
   ].join(' ').slice(0, 12_000);
-  const safetyInput = {
+  const safetyInput: Record<string, unknown> = {
     ...agentRequest.input,
     ...(typeof agentRequest.opportunityId === 'string'
       ? { opportunityId: agentRequest.opportunityId }
