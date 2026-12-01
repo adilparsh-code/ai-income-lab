@@ -41,7 +41,7 @@ mock.module('@/lib/agents/agent-registry', {
 describe('POST /api/agents/execute halal boundary', () => {
   afterEach(() => { safetyVerdict = 'NOT_ALLOWED'; agentExecute.mock.resetCalls(); });
   it('returns the existing AgentResult-compatible body and never invokes the registry on NOT_ALLOWED', async () => {
-    const { POST } = await import('../route');
+    const { POST } = await import('@/app/api/agents/execute/route');
     const response = await POST(new Request('https://app.local/api/agents/execute', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -61,7 +61,7 @@ describe('POST /api/agents/execute halal boundary', () => {
   it('returns an explicit HUMAN_REVIEW envelope and does not invoke the registry', async () => {
     safetyVerdict = 'REVIEW_REQUIRED';
     agentExecute.mock.resetCalls();
-    const { POST } = await import('../route');
+    const { POST } = await import('@/app/api/agents/execute/route');
     const response = await POST(new Request('https://app.local/api/agents/execute', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
