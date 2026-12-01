@@ -35,7 +35,59 @@ class AgentRegistry {
     return Array.from(this.agents.values()).find(agent => agent.id === id);
   }
 
+  private async evaluateExecutionGate(request: AgentRequest): Promise<AgentResult | null> {
+      // Defense-in-depth: registry is the final common boundary before agent.execute().
+      // HTTP, pipeline, and internal callers cannot bypass this check.
+      const input = request.input as Record<string, unknown>;
+      const objective = [
+        request.action,
+        ...Object.values(input).filter((value): value is string => typeof value === 'string'),
+      ].join(' ').slice(0, 12_000);
+      const opportunityId = request.opportunityId
+        ?? (typeof input.opportunityId === 'string' ? input.opportunityId : undefined);
+      const safetyInput = {
+        objective,
+        description: [
+          input.customerProblem,
+          input.problemSolved,
+          input.productObjective,
+          input.validationObjective,
+          input.analyticsObjective,
+          input.analysisObjective,
+          input.researchObjective,
+          input.objective,
+        ].filter((value): value is string => typeof value === 'string').join(' '),
+        category: typeof input.category === 'string' ? input.category : '',
+        businessModel: typeof input.businessModel === 'string' ? input.businessModel : '',
+        monetizationMethod: typeof input.monetizationPreference === 'string'
+          ? input.monetizationPreference
+          : typeof input.monetizationMethod === 'string' ? input.monetizationMethod : '',
+        extraText: Array.isArray(input.halalRequirements)
+          ? input.halalRequirements.filter((value): value is string => typeof value === 'string').join(' ')
+          : '',
+        opportunityId,
+      };
+      const gate = await evaluateHalalExecution(safetyInput);
+      if (!gate.allowed) {
+        const blocked = gate.status === 'NOT_ALLOWED';
+        return {
+          success: false,
+          output: {},
+          reasoning: blocked
+            ? 'Execution blocked by centralized halal compliance screening; no agent or AI provider was invoked.'
+            : 'Execution held for qualified human review; no agent or AI provider was invoked.',
+          evidenceType: 'AI_INFERENCE',
+          error: blocked ? 'HALAL_NOT_ALLOWED' : 'HALAL_REVIEW_REQUIRED',
+          executionTime: 0,
+        };
+      }
+  
+      return null;
+  }
+
   async executeAgent(request: AgentRequest): Promise<AgentResult> {
+    const gateResult = await this.evaluateExecutionGate(request);
+    if (gateResult) return gateResult;
     const agent = this.getAgent(request.agentType);
     
     if (!agent) {
@@ -67,52 +119,6 @@ class AgentRegistry {
         reasoning: `${agent.name} is still in planning phase and not available for execution`,
         evidenceType: 'AI_INFERENCE',
         error: 'Agent not yet available',
-        executionTime: 0,
-      };
-    }
-
-    // Defense-in-depth: registry is the final common boundary before agent.execute().
-    // HTTP, pipeline, and internal callers cannot bypass this check.
-    const input = request.input as Record<string, unknown>;
-    const objective = [
-      request.action,
-      ...Object.values(input).filter((value): value is string => typeof value === 'string'),
-    ].join(' ').slice(0, 12_000);
-    const opportunityId = request.opportunityId
-      ?? (typeof input.opportunityId === 'string' ? input.opportunityId : undefined);
-    const safetyInput = {
-      objective,
-      description: [
-        input.customerProblem,
-        input.problemSolved,
-        input.productObjective,
-        input.validationObjective,
-        input.analyticsObjective,
-        input.analysisObjective,
-        input.researchObjective,
-        input.objective,
-      ].filter((value): value is string => typeof value === 'string').join(' '),
-      category: typeof input.category === 'string' ? input.category : '',
-      businessModel: typeof input.businessModel === 'string' ? input.businessModel : '',
-      monetizationMethod: typeof input.monetizationPreference === 'string'
-        ? input.monetizationPreference
-        : typeof input.monetizationMethod === 'string' ? input.monetizationMethod : '',
-      extraText: Array.isArray(input.halalRequirements)
-        ? input.halalRequirements.filter((value): value is string => typeof value === 'string').join(' ')
-        : '',
-      opportunityId,
-    };
-    const gate = await evaluateHalalExecution(safetyInput);
-    if (!gate.allowed) {
-      const blocked = gate.status === 'NOT_ALLOWED';
-      return {
-        success: false,
-        output: {},
-        reasoning: blocked
-          ? 'Execution blocked by centralized halal compliance screening; no agent or AI provider was invoked.'
-          : 'Execution held for qualified human review; no agent or AI provider was invoked.',
-        evidenceType: 'AI_INFERENCE',
-        error: blocked ? 'HALAL_NOT_ALLOWED' : 'HALAL_REVIEW_REQUIRED',
         executionTime: 0,
       };
     }
