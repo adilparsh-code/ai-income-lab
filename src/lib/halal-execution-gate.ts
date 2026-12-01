@@ -39,18 +39,20 @@ export async function evaluateHalalExecution(
   let opportunity: OpportunitySafetyRecord | null = null;
   if (input.opportunityId) {
     try {
-      opportunity = await (input.lookupOpportunity ?? ((id) => db.opportunity.findUnique({
-        where: { id: input.opportunityId },
-        select: {
-          id: true,
-          title: true,
-          problemSolved: true,
-          category: true,
-          businessModel: true,
-          monetizationMethod: true,
-          halalStatus: true,
-        },
-      })) (input.opportunityId);
+      opportunity = input.lookupOpportunity
+        ? await input.lookupOpportunity(input.opportunityId)
+        : await db.opportunity.findUnique({
+            where: { id: input.opportunityId },
+            select: {
+              id: true,
+              title: true,
+              problemSolved: true,
+              category: true,
+              businessModel: true,
+              monetizationMethod: true,
+              halalStatus: true,
+            },
+          });
     } catch {
       return {
         allowed: false,
