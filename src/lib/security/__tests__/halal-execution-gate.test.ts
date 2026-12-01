@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluateHalalExecution } from '../halal-execution-gate';
+import { evaluateHalalExecution } from '../../halal-execution-gate';
 
 const halalOpportunity = {
   id: 'opp-1',
