@@ -5,7 +5,7 @@ import { ValidationAgent } from './validation-agent';
 import { ProductAgent } from './product-agent';
 import { AnalyticsAgent } from './analytics-agent';
 import { BusinessManagerAgent } from './business-manager-agent';
-import { evaluateHalalExecution } from '@/lib/halal-execution-gate';
+import { evaluateHalalExecution, type HalalExecutionInput } from '@/lib/halal-execution-gate';
 
 class AgentRegistry {
   private agents: Map<AgentType, BaseAgent> = new Map();
@@ -45,7 +45,7 @@ class AgentRegistry {
     ].join(' ').slice(0, 12_000);
     const opportunityId = request.opportunityId
       ?? (typeof input.opportunityId === 'string' ? input.opportunityId : undefined);
-    const safetyInput = {
+    const safetyInput: HalalExecutionInput = {
       objective,
       description: [
         input.customerProblem,
