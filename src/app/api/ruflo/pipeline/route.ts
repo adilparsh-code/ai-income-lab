@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { runPipeline, type PipelineRequest } from '@/lib/ruflo/orchestrator';
+import { evaluateHalalExecution } from '@/lib/halal-execution-gate';
 import { logger } from '@/lib/server-log';
 import { PIPELINE_ORDER, type PipelineStage } from '@/lib/ruflo/pipeline-logic';
 import { guardOperatorEndpoint, readJsonBody } from '@/lib/security/guard';
@@ -52,6 +53,24 @@ export async function POST(request: Request) {
       { success: false, opportunityId: null },
       { status: 400 }
     );
+  }
+
+  const gate = await evaluateHalalExecution({
+    objective: pipelineRequest.objective,
+    extraText: (pipelineRequest.halalRequirements ?? []).join(' '),
+    opportunityId: pipelineRequest.opportunityId,
+  });
+  if (!gate.allowed) {
+    const blocked = gate.status === 'NOT_ALLOWED';
+    return NextResponse.json({
+      success: false,
+      status: blocked ? 'BLOCKED' : 'HUMAN_REVIEW',
+      humanReviewRequired: !blocked,
+      reasoning: blocked
+        ? 'Pipeline blocked by halal compliance screening; no agent or AI provider was invoked.'
+        : 'Pipeline held for qualified human review; no agent or AI provider was invoked. ' + gate.reasons.join('; '),
+      steps: [],
+    }, { status: blocked ? 409 : 202 });
   }
 
   logger.info('Ruflo pipeline started', {
