@@ -35,7 +35,6 @@ export async function evaluateHalalExecution(
 ): Promise<HalalExecutionDecision> {
   const reasons: string[] = [];
   let opportunity: OpportunitySafetyRecord | null = null;
-
   if (input.opportunityId) {
     try {
       opportunity = await db.opportunity.findUnique({
