@@ -401,6 +401,7 @@ export async function runJob(
       return finishRow(db, row, 'HUMAN_REVIEW', null,
         'Paused: job payload requires qualified human halal review. No agent or AI provider was invoked.', null, row.retryCount);
     }
+  }
 
   // 5. Execute through the EXISTING agents / pipeline / factory boundaries.
   try {
