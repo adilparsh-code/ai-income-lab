@@ -85,7 +85,8 @@ export async function POST(request: Request) {
     extraText: Array.isArray(safetyInput.halalRequirements)
       ? safetyInput.halalRequirements.filter((value): value is string => typeof value === 'string').join(' ')
       : '',
-    opportunityId: agentRequest.opportunityId,
+    opportunityId: agentRequest.opportunityId
+      ?? (typeof safetyInput.opportunityId === 'string' ? safetyInput.opportunityId : undefined),
   });
   if (!gate.allowed) {
     const blocked = gate.status === 'NOT_ALLOWED';
