@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createAgentExecutionHandler, type AgentExecutionHandlerDependencies } from '@/app/api/agents/execute/route';
+import { createAgentExecutionHandler, type AgentExecutionHandlerDependencies } from '../agent-execution-handler';
 import type { AgentResult } from '../types';
 import type { HalalExecutionInput } from '@/lib/halal-execution-gate';
 
