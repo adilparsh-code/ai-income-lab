@@ -81,7 +81,7 @@ class AgentRegistry {
         executionTime: 0,
       };
     }
-       return null;
+    return null;
   }
 
   async executeAgent(request: AgentRequest): Promise<AgentResult> {
