@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { agentRegistry } from '@/lib/agents/agent-registry';
 import { evaluateHalalExecution } from '@/lib/halal-execution-gate';
+import type { AgentResult } from '@/lib/agents/types';
 import { AgentRequest, AgentType } from '@/lib/agents/types';
 import { logger } from '@/lib/server-log';
 import { guardBrowserOrOperator, readJsonBody } from '@/lib/security/guard';
@@ -58,11 +59,40 @@ export async function POST(request: Request) {
     agentRequest.action,
     ...Object.values(agentRequest.input).filter((value): value is string => typeof value === 'string'),
   ].join(' ').slice(0, 12_000);
-  const gate = await evaluateHalalExecution({ objective, opportunityId: agentRequest.opportunityId });
+  const safetyInput = {
+    ...agentRequest.input,
+    ...(typeof agentRequest.opportunityId === 'string'
+      ? { opportunityId: agentRequest.opportunityId }
+      : {}),
+  };
+  const gate = await evaluateHalalExecution({
+    objective,
+    description: [
+      safetyInput.customerProblem,
+      safetyInput.problemSolved,
+      safetyInput.productObjective,
+      safetyInput.validationObjective,
+      safetyInput.analyticsObjective,
+      safetyInput.analysisObjective,
+      safetyInput.researchObjective,
+      safetyInput.objective,
+    ].filter((value): value is string => typeof value === 'string').join(' '),
+    category: typeof safetyInput.category === 'string' ? safetyInput.category : '',
+    businessModel: typeof safetyInput.businessModel === 'string' ? safetyInput.businessModel : '',
+    monetizationMethod: typeof safetyInput.monetizationPreference === 'string'
+      ? safetyInput.monetizationPreference
+      : typeof safetyInput.monetizationMethod === 'string' ? safetyInput.monetizationMethod : '',
+    extraText: Array.isArray(safetyInput.halalRequirements)
+      ? safetyInput.halalRequirements.filter((value): value is string => typeof value === 'string').join(' ')
+      : '',
+    opportunityId: agentRequest.opportunityId,
+  });
   if (!gate.allowed) {
     const blocked = gate.status === 'NOT_ALLOWED';
-    logger.warn('Direct agent execution held by halal gate', { verdict: gate.status, agentType: agentRequest.agentType });
-    return NextResponse.json({
+    const result: AgentResult & {
+      halalStatus: 'NOT_ALLOWED' | 'REVIEW_REQUIRED';
+      humanReviewRequired: boolean;
+    } = {
       success: false,
       output: {},
       reasoning: blocked
@@ -73,7 +103,9 @@ export async function POST(request: Request) {
       halalStatus: gate.status,
       humanReviewRequired: !blocked,
       executionTime: 0,
-    }, { status: blocked ? 409 : 202 });
+    };
+    logger.warn('Direct agent execution held by halal gate', { verdict: gate.status, agentType: agentRequest.agentType });
+    return NextResponse.json(result, { status: blocked ? 409 : 202 });
   }
 
   logger.info('Agent execution started', {
