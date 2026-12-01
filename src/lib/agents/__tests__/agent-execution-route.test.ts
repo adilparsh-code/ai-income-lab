@@ -1,48 +1,56 @@
-import { afterEach, describe, it, mock } from 'node:test';
+import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { createAgentExecutionHandler, type AgentExecutionHandlerDependencies } from '@/app/api/agents/execute/route';
+import type { AgentResult } from '../types';
+import type { HalalExecutionInput } from '@/lib/halal-execution-gate';
 
-const agentExecute = mock.fn(async () => ({
-  success: true,
-  output: { marker: 'agent-was-executed' },
-  reasoning: 'ok',
-  evidenceType: 'AI_INFERENCE' as const,
-  executionTime: 1,
-}));
+function makeHandler(verdict: 'NOT_ALLOWED' | 'REVIEW_REQUIRED' | 'HALAL') {
+  let registryCalls = 0;
+  let screenedInput: HalalExecutionInput | undefined;
 
-mock.module('@/lib/security/guard', {
-  namedExports: {
-    guardBrowserOrOperator: async () => ({}),
-    readJsonBody: async () => ({
+  const dependencies: AgentExecutionHandlerDependencies = {
+    guard: async () => ({}),
+    readBody: async () => ({
       ok: true,
       value: {
         agentType: 'research',
         action: 'execute_research',
-        input: { researchObjective: 'Research a casino betting platform' },
+        input: {
+          researchObjective: 'Research a digital learning product',
+          opportunityId: 'opp-from-input',
+        },
       },
     }),
-  },
-});
-let safetyVerdict: 'NOT_ALLOWED' | 'REVIEW_REQUIRED' = 'NOT_ALLOWED';
-mock.module('@/lib/halal-execution-gate', {
-  namedExports: {
-    evaluateHalalExecution: async () => ({
-      allowed: false,
-      status: safetyVerdict,
-      reasons: ['safety hold'],
-    }),
-  },
-});
-mock.module('@/lib/agents/agent-registry', {
-  namedExports: {
-    agentRegistry: { executeAgent: agentExecute },
-  },
-});
+    evaluate: async (input) => {
+      screenedInput = input;
+      return verdict === 'HALAL'
+        ? { allowed: true, status: 'HALAL', reasons: [] }
+        : { allowed: false, status: verdict, reasons: ['deterministic test verdict'] };
+    },
+    executeAgent: async () => {
+      registryCalls += 1;
+      const result: AgentResult = {
+        success: true,
+        output: { marker: 'agent-was-executed' },
+        reasoning: 'ok',
+        evidenceType: 'AI_INFERENCE',
+        executionTime: 1,
+      };
+      return result;
+    },
+  };
+
+  return {
+    handler: createAgentExecutionHandler(dependencies),
+    getRegistryCalls: () => registryCalls,
+    getScreenedInput: () => screenedInput,
+  };
+}
 
 describe('POST /api/agents/execute halal boundary', () => {
-  afterEach(() => { safetyVerdict = 'NOT_ALLOWED'; agentExecute.mock.resetCalls(); });
-  it('returns the existing AgentResult-compatible body and never invokes the registry on NOT_ALLOWED', async () => {
-    const { POST } = await import('@/app/api/agents/execute/route');
-    const response = await POST(new Request('https://app.local/api/agents/execute', {
+  it('returns the AgentResult-compatible 409 envelope and never invokes the registry for NOT_ALLOWED', async () => {
+    const test = makeHandler('NOT_ALLOWED');
+    const response = await test.handler(new Request('https://app.local/api/agents/execute', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: '{}',
@@ -55,14 +63,13 @@ describe('POST /api/agents/execute halal boundary', () => {
     assert.equal(body.halalStatus, 'NOT_ALLOWED');
     assert.equal(typeof body.reasoning, 'string');
     assert.equal(body.output !== null && typeof body.output === 'object', true);
-    assert.equal(agentExecute.mock.callCount(), 0);
+    assert.equal(body.humanReviewRequired, false);
+    assert.equal(test.getRegistryCalls(), 0);
   });
 
-  it('returns an explicit HUMAN_REVIEW envelope and does not invoke the registry', async () => {
-    safetyVerdict = 'REVIEW_REQUIRED';
-    agentExecute.mock.resetCalls();
-    const { POST } = await import('@/app/api/agents/execute/route');
-    const response = await POST(new Request('https://app.local/api/agents/execute', {
+  it('returns the 202 HUMAN_REVIEW envelope and never invokes the registry', async () => {
+    const test = makeHandler('REVIEW_REQUIRED');
+    const response = await test.handler(new Request('https://app.local/api/agents/execute', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: '{}',
@@ -74,7 +81,28 @@ describe('POST /api/agents/execute halal boundary', () => {
     assert.equal(body.error, 'HALAL_REVIEW_REQUIRED');
     assert.equal(body.halalStatus, 'REVIEW_REQUIRED');
     assert.equal(body.humanReviewRequired, true);
-    assert.equal(agentExecute.mock.callCount(), 0);
-    safetyVerdict = 'NOT_ALLOWED';
+    assert.equal(test.getRegistryCalls(), 0);
+  });
+
+  it('passes an opportunityId nested in input to the pre-execution gate', async () => {
+    const test = makeHandler('REVIEW_REQUIRED');
+    await test.handler(new Request('https://app.local/api/agents/execute', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    }));
+    assert.equal(test.getScreenedInput()?.opportunityId, 'opp-from-input');
+    assert.equal(test.getRegistryCalls(), 0);
+  });
+
+  it('dispatches exactly once only after the gate explicitly allows execution', async () => {
+    const test = makeHandler('HALAL');
+    const response = await test.handler(new Request('https://app.local/api/agents/execute', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    }));
+    assert.equal(response.status, 200);
+    assert.equal(test.getRegistryCalls(), 1);
   });
 });
