@@ -3,6 +3,7 @@
 import { db } from '@/lib/db';
 import { revalidatePath } from 'next/cache';
 import { runPipeline } from '@/lib/ruflo/orchestrator';
+import { evaluateHalalExecution } from '@/lib/halal-execution-gate';
 import type { PipelineRequest, PipelineRunResult } from '@/lib/ruflo/orchestrator';
 import { logger } from '@/lib/server-log';
 import { requireAdminAction } from '@/lib/agency/action-guard';
@@ -77,6 +78,27 @@ export async function executePipelineRun(
   await requireAdminAction();
   if (typeof input?.objective !== 'string' || (typeof input.opportunityId !== 'string' && input.objective.trim().length === 0)) {
     return { ok: false, error: 'Select an opportunity or provide an objective to run the pipeline.' };
+  }
+
+  const gate = await evaluateHalalExecution({
+    objective: input.objective,
+    extraText: (input.halalRequirements ?? []).join(' '),
+    opportunityId: input.opportunityId,
+  });
+  if (!gate.allowed) {
+    return {
+      ok: true,
+      run: {
+        status: gate.status === 'NOT_ALLOWED' ? 'BLOCKED' : 'HUMAN_REVIEW',
+        opportunityId: input.opportunityId,
+        objective: input.objective,
+        steps: [],
+        reasoning: gate.status === 'NOT_ALLOWED'
+          ? 'Pipeline blocked by halal compliance screening; no agent or AI provider was invoked.'
+          : 'Pipeline held for qualified human review; no agent or AI provider was invoked. ' + gate.reasons.join('; '),
+        humanReviewRequired: gate.status === 'REVIEW_REQUIRED',
+      } as unknown as PipelineRunResult,
+    };
   }
 
   try {
