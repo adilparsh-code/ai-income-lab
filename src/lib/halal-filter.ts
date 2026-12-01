@@ -19,10 +19,13 @@ interface HalalScreeningResult {
 
 // Keywords and categories that trigger NOT_ALLOWED
 const NOT_ALLOWED_KEYWORDS = [
-  'gambling', 'gamble', 'casino', 'betting', 'sports bet', 'wager', 'wagering', 'sportsbook', 'bookmaker',
-  'poker', 'slot machine', 'lottery', 'binary options', 'binary option',
-  'adult content', 'pornography', 'porn', 'nsfw', 'onlyfans', 'sexual', 'escort', 'xxx',
-  'fraud', 'scam', 'fake reviews', 'fake testimonials',
+  'gambling', 'gamble', 'casino', 'bet', 'bets', 'betting', 'sports bet', 'wager', 'wagering', 'sportsbook', 'bookmaker',
+  'roulette', 'blackjack', 'slot machine', 'lottery', 'raffle', 'sweepstakes', 'binary options', 'binary option',
+  'adult content', 'explicit content', 'nudity', 'nude', 'pornography', 'porn', 'nsfw', 'onlyfans', 'sexual', 'escort', 'xxx',
+  'real money poker', 'poker betting', 'poker casino', 'real money rummy', 'rummy real money',
+  'fantasy cricket cash', 'real money fantasy cricket', 'satta', 'matka', 'jua',
+  'scam services', 'fraud services', 'scam operation', 'fraud operation',
+  'fake reviews', 'fake testimonials',
   'piracy', 'pirated', 'cracked software', 'torrent',
   'counterfeit', 'trademark abuse',
   'pyramid scheme', 'ponzi', 'mlm scheme',
@@ -38,9 +41,11 @@ const NOT_ALLOWED_CATEGORIES = [
 // Keywords and categories that trigger REVIEW_REQUIRED
 const REVIEW_REQUIRED_KEYWORDS = [
   'interest-based', 'conventional finance', 'loan', 'mortgage', 'riba',
-  'payday', 'cash advance', 'buy now pay later', 'credit card',
+  'interest on savings', 'savings interest', 'payday', 'cash advance', 'buy now pay later', 'credit card',
   'insurance', 'conventional banking',
-  'alcohol', 'wine', 'beer', 'spirits', 'brewery',
+  'cfd', 'cfds', 'futures', 'leverage', 'crypto leverage',
+  'poker', 'scam', 'fraud',
+  'adult', 'alcohol', 'liquor', 'whisky', 'whiskey', 'vodka', 'wine', 'beer', 'spirits', 'brewery',
   'tobacco', 'cigarette', 'vaping', 'vape',
   'pork', 'ham', 'bacon',
   'entertainment', 'music streaming', 'dating',
@@ -69,7 +74,12 @@ function normalizeForScreening(input: string): string {
     .replace(/[\u200B-\u200F\u2060-\u2064\uFEFF\u00AD]/g, '') // zero-width + soft hyphen
     .normalize('NFD')
     .replace(/\p{M}+/gu, '') // combining marks
-    .replace(/[^\u0000-\u007F]/g, (ch) => HOMOGLYPHS[ch] ?? ch);
+    .replace(/[^\u0000-\u007F]/g, (ch) => HOMOGLYPHS[ch] ?? ch)
+    // Common leetspeak substitutions are applied before punctuation is removed.
+    // This catches b3tting / p0ker / g4mbl1ng without relying on raw substrings.
+    .replace(/[01345@$]/g, (ch) => ({
+      '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '@': 'a', '$': 's',
+    })[ch] ?? ch);
   return folded.replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
@@ -86,13 +96,13 @@ const NOT_ALLOWED_MATCHERS = NOT_ALLOWED_KEYWORDS.map((k) => ({ k, re: buildMatc
 const REVIEW_MATCHERS = REVIEW_REQUIRED_KEYWORDS.map((k) => ({ k, re: buildMatcher(k) }));
 
 /**
- * Long prohibited terms are also checked against the text with ALL separators
- * removed, which catches "g a m b l i n g" / "g.a.m.b.l.i.n.g". Restricted to
- * long terms (>= 7 chars) to keep accidental cross-word matches negligible.
+ * Prohibited terms of six or more characters are also checked against the
+ * text with ALL separators removed. This catches spaced/obfuscated forms such
+ * as "c a s i n o" while avoiding short, high-collision terms.
  */
 const COMPACT_TERMS = NOT_ALLOWED_KEYWORDS
   .map((k) => ({ k, compact: normalizeForScreening(k).replace(/ /g, '') }))
-  .filter((t) => t.compact.length >= 7);
+  .filter((t) => t.compact.length >= 6);
 
 export function screenForHalalCompliance(
   title: string,
