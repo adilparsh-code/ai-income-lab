@@ -272,6 +272,24 @@ describe('halal gating (Phase 4.5.2)', () => {
     assert.equal(agentCalled, false);
   });
 
+  it('does not invoke an executor for linked NOT_ALLOWED and REVIEW_REQUIRED verdicts', async () => {
+    for (const verdict of ['NOT_ALLOWED', 'REVIEW_REQUIRED'] as const) {
+      const { db } = fakeDb({
+        opportunity: {
+          id: 'opp-verdict', title: 'T', problemSolved: 'p', category: 'c',
+          businessModel: 'b', monetizationMethod: 'ONE_TIME_PURCHASE', halalStatus: verdict,
+        },
+      });
+      let calls = 0;
+      const outcome = await runJob('RESEARCH', { researchObjective: 'safe objective', opportunityId: 'opp-verdict' }, `corr-${verdict}`, {
+        db,
+        executeAgentJob: async () => { calls += 1; throw new Error('must not execute'); },
+      });
+      assert.equal(outcome.status, verdict === 'NOT_ALLOWED' ? 'BLOCKED' : 'HUMAN_REVIEW');
+      assert.equal(calls, 0);
+    }
+  });
+
   it('upgrades to BLOCKED when the payload itself screens as NOT_ALLOWED (no opportunity)', async () => {
     const { db } = fakeDb();
     const outcome = await runJob('RESEARCH', { researchObjective: 'Launch a gambling and betting affiliate site' }, 'c7',
