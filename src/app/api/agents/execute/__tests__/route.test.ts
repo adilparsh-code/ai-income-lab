@@ -56,6 +56,7 @@ describe('POST /api/agents/execute halal boundary', () => {
     assert.equal(typeof body.reasoning, 'string');
     assert.equal(body.output !== null && typeof body.output === 'object', true);
     assert.equal(agentExecute.mock.callCount(), 0);
+  });
 
   it('returns an explicit HUMAN_REVIEW envelope and does not invoke the registry', async () => {
     safetyVerdict = 'REVIEW_REQUIRED';
@@ -75,5 +76,5 @@ describe('POST /api/agents/execute halal boundary', () => {
     assert.equal(body.humanReviewRequired, true);
     assert.equal(agentExecute.mock.callCount(), 0);
     safetyVerdict = 'NOT_ALLOWED';
-  });  });
+  });
 });
