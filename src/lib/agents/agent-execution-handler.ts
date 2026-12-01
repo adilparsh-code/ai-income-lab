@@ -11,7 +11,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-type GuardResult = { response: unknown; status: number } | Record<string, never>;
+type GuardResult =
+  | { response: unknown; status: number }
+  | { response?: undefined; status?: undefined };
 type BodyResult =
   | { ok: true; value: Record<string, unknown> }
   | { ok: false; status: number; error: string };
