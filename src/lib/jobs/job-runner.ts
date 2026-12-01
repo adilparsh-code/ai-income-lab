@@ -351,11 +351,18 @@ export async function runJob(
     try {
       opportunity = await db.opportunity.findUnique({ where: { id: opportunityId } });
     } catch (error) {
-      logger.warn('Job opportunity lookup failed', { error: String(error).slice(0, 150) });
+      logger.error('Job opportunity lookup failed; refusing execution (fail-closed)', error, { jobId: row.id });
+      return finishRow(db, row, 'HUMAN_REVIEW', null,
+        'Paused: opportunity safety status could not be verified. No execution was performed.', null, row.retryCount);
     }
     if (!opportunity) {
       return finishRow(db, row, 'FAILED', null,
         `Opportunity "${opportunityId}" was not found.`, null, row.retryCount);
+    }
+    if (!['HALAL', 'REVIEW_REQUIRED', 'NOT_ALLOWED'].includes(opportunity.halalStatus)) {
+      logger.warn('Job opportunity has unknown halal verdict; refusing execution', { jobId: row.id, status: opportunity.halalStatus });
+      return finishRow(db, row, 'HUMAN_REVIEW', null,
+        'Paused: opportunity has no recognized halal verdict. No execution was performed.', null, row.retryCount);
     }
     if (opportunity.halalStatus === 'NOT_ALLOWED') {
       logger.info('Job blocked by halal gate (NOT_ALLOWED); no agent or AI call made', { jobType, opportunityId });
