@@ -17,7 +17,7 @@ export interface HalalExecutionInput {
   lookupOpportunity?: (id: string) => Promise<OpportunitySafetyRecord | null>;
 }
 
-interface OpportunitySafetyRecord {
+export interface OpportunitySafetyRecord {
   id: string;
   title: string;
   problemSolved: string;
