@@ -23,6 +23,7 @@ import { db } from '@/lib/db';
 import { agentRegistry } from '@/lib/agents/agent-registry';
 import type { AgentRequest, AgentResult } from '@/lib/agents/types';
 import { screenForHalalCompliance } from '@/lib/halal-filter';
+import { evaluateHalalExecution } from '@/lib/halal-execution-gate';
 import { logger } from '@/lib/server-log';
 import { deriveLifecycleStage, type LifecycleStage } from './lifecycle';
 import {
@@ -408,35 +409,23 @@ export async function runPipeline(request: PipelineRequest): Promise<PipelineRun
     });
   }
 
-  // 1. HARD HALAL GATE — deterministic screening of the objective itself.
-  const halalStatus = opportunity?.halalStatus ?? 'UNKNOWN';
-  const screen = screenForHalalCompliance(
+  // 1. AUTHORITATIVE HALAL GATE — screen the objective and linked record before any agent call.
+  const gate = await evaluateHalalExecution({
     objective,
-    '',
-    opportunity?.category ?? '',
-    '',
-    (request.halalRequirements ?? []).join(' '),
-  );
-  if (screen.status === BLOCKED || halalStatus === BLOCKED) {
+    extraText: (request.halalRequirements ?? []).join(' '),
+    opportunityId: opportunity?.id,
+    category: opportunity?.category ?? '',
+  });
+  if (!gate.allowed) {
+    const blocked = gate.status === 'NOT_ALLOWED';
     return finalize({
-      status: 'BLOCKED',
+      status: blocked ? 'BLOCKED' : 'HUMAN_REVIEW',
       opportunityId: opportunity?.id,
       objective,
-      reasoning:
-        'Pipeline blocked: halal compliance screening returned NOT_ALLOWED. No agent was executed and the AI provider was NOT called.',
-      humanReviewRequired: false,
-    });
-  }
-
-  const humanReview = screen.status === REVIEW || halalStatus === REVIEW;
-  if (humanReview) {
-    return finalize({
-      status: 'HUMAN_REVIEW',
-      opportunityId: opportunity?.id,
-      objective,
-      reasoning:
-        'Pipeline paused: REVIEW_REQUIRED halal status. No autonomous execution; a qualified human must review before any agent runs.',
-      humanReviewRequired: true,
+      reasoning: blocked
+        ? 'Pipeline blocked by the centralized halal execution gate. No agent was executed and no AI provider was called.'
+        : 'Pipeline held for qualified human review by the centralized halal execution gate. No agent was executed and no AI provider was called. ' + gate.reasons.join('; '),
+      humanReviewRequired: !blocked,
     });
   }
 
