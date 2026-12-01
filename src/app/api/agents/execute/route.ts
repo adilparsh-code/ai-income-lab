@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { agentRegistry } from '@/lib/agents/agent-registry';
+import { evaluateHalalExecution } from '@/lib/halal-execution-gate';
 import { AgentRequest, AgentType } from '@/lib/agents/types';
 import { logger } from '@/lib/server-log';
 import { guardBrowserOrOperator, readJsonBody } from '@/lib/security/guard';
@@ -51,6 +52,28 @@ export async function POST(request: Request) {
 
   if (typeof agentRequest.action !== 'string' || agentRequest.action.trim().length === 0) {
     return NextResponse.json({ success: false, error: 'action is required and must be a non-empty string' }, { status: 400 });
+  }
+
+  const objective = [
+    agentRequest.action,
+    ...Object.values(agentRequest.input).filter((value): value is string => typeof value === 'string'),
+  ].join(' ').slice(0, 12_000);
+  const gate = await evaluateHalalExecution({ objective, opportunityId: agentRequest.opportunityId });
+  if (!gate.allowed) {
+    const blocked = gate.status === 'NOT_ALLOWED';
+    logger.warn('Direct agent execution held by halal gate', { verdict: gate.status, agentType: agentRequest.agentType });
+    return NextResponse.json({
+      success: false,
+      output: {},
+      reasoning: blocked
+        ? 'Execution blocked by halal compliance screening; no agent or AI provider was invoked.'
+        : 'Execution held for qualified human review; no agent or AI provider was invoked.',
+      evidenceType: 'AI_INFERENCE',
+      error: blocked ? 'HALAL_NOT_ALLOWED' : 'HALAL_REVIEW_REQUIRED',
+      halalStatus: gate.status,
+      humanReviewRequired: !blocked,
+      executionTime: 0,
+    }, { status: blocked ? 409 : 202 });
   }
 
   logger.info('Agent execution started', {
