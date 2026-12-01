@@ -216,6 +216,35 @@ describe('halal gating (Phase 4.5.2)', () => {
     assert.ok(rows[0].error?.includes('NOT_ALLOWED'));
   });
 
+  it('fails closed when opportunity safety lookup throws', async () => {
+    const { db } = fakeDb();
+    db.opportunity.findUnique = async () => { throw new Error('storage unavailable'); };
+    let agentCalled = false;
+    const outcome = await runJob('RESEARCH', { researchObjective: 'x', opportunityId: 'opp-lookup-fails' }, 'c-safety-lookup-fails', {
+      db,
+      executeAgentJob: async () => { agentCalled = true; throw new Error('must not run'); },
+    });
+    assert.equal(outcome.status, 'HUMAN_REVIEW');
+    assert.equal(agentCalled, false);
+    assert.match(outcome.error ?? '', /could not be verified/i);
+  });
+
+  it('holds jobs whose linked opportunity has an unknown halal verdict', async () => {
+    const { db } = fakeDb({
+      opportunity: {
+        id: 'opp-unknown', title: 'T', problemSolved: 'p', category: 'c',
+        businessModel: 'b', monetizationMethod: 'ONE_TIME_PURCHASE', halalStatus: 'PENDING',
+      },
+    });
+    let agentCalled = false;
+    const outcome = await runJob('RESEARCH', { researchObjective: 'x', opportunityId: 'opp-unknown' }, 'c-safety-unknown', {
+      db,
+      executeAgentJob: async () => { agentCalled = true; throw new Error('must not run'); },
+    });
+    assert.equal(outcome.status, 'HUMAN_REVIEW');
+    assert.equal(agentCalled, false);
+  });
+
   it('routes REVIEW_REQUIRED to HUMAN_REVIEW with no autonomous execution', async () => {
     const { db } = fakeDb({
       opportunity: {
