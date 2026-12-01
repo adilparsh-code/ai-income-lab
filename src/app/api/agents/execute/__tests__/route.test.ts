@@ -1,4 +1,4 @@
-import { describe, it, mock } from 'node:test';
+import { afterEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 
 const agentExecute = mock.fn(async () => ({
@@ -22,12 +22,13 @@ mock.module('@/lib/security/guard', {
     }),
   },
 });
+let safetyVerdict: 'NOT_ALLOWED' | 'REVIEW_REQUIRED' = 'NOT_ALLOWED';
 mock.module('@/lib/halal-execution-gate', {
   namedExports: {
     evaluateHalalExecution: async () => ({
       allowed: false,
-      status: 'NOT_ALLOWED',
-      reasons: ['prohibited activity'],
+      status: safetyVerdict,
+      reasons: ['safety hold'],
     }),
   },
 });
@@ -38,6 +39,7 @@ mock.module('@/lib/agents/agent-registry', {
 });
 
 describe('POST /api/agents/execute halal boundary', () => {
+  afterEach(() => { safetyVerdict = 'NOT_ALLOWED'; agentExecute.mock.resetCalls(); });
   it('returns the existing AgentResult-compatible body and never invokes the registry on NOT_ALLOWED', async () => {
     const { POST } = await import('../route');
     const response = await POST(new Request('https://app.local/api/agents/execute', {
@@ -56,20 +58,9 @@ describe('POST /api/agents/execute halal boundary', () => {
     assert.equal(agentExecute.mock.callCount(), 0);
 
   it('returns an explicit HUMAN_REVIEW envelope and does not invoke the registry', async () => {
+    safetyVerdict = 'REVIEW_REQUIRED';
+    agentExecute.mock.resetCalls();
     const { POST } = await import('../route');
-    const { evaluateHalalExecution } = await import('@/lib/halal-execution-gate');
-    const original = evaluateHalalExecution;
-    // The test module's first test already exercises NOT_ALLOWED. The gate
-    // result is changed only for this invocation via a module mock.
-    mock.method(
-      await import('@/lib/halal-execution-gate'),
-      'evaluateHalalExecution',
-      async () => ({
-        allowed: false,
-        status: 'REVIEW_REQUIRED' as const,
-        reasons: ['human review required'],
-      }),
-    );
     const response = await POST(new Request('https://app.local/api/agents/execute', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -83,7 +74,6 @@ describe('POST /api/agents/execute halal boundary', () => {
     assert.equal(body.halalStatus, 'REVIEW_REQUIRED');
     assert.equal(body.humanReviewRequired, true);
     assert.equal(agentExecute.mock.callCount(), 0);
-    void original;
-  });
-  });
+    safetyVerdict = 'NOT_ALLOWED';
+  });  });
 });
