@@ -412,6 +412,7 @@ export async function runPipeline(request: PipelineRequest): Promise<PipelineRun
   // 1. AUTHORITATIVE HALAL GATE — screen the objective and linked record before any agent call.
   const gate = await evaluateHalalExecution({
     objective,
+    description: opportunity?.problemSolved ?? '',
     extraText: (request.halalRequirements ?? []).join(' '),
     opportunityId: opportunity?.id,
     category: opportunity?.category ?? '',
