@@ -357,13 +357,18 @@ export async function receiveHandoff(raw: unknown, options: ReceiveOptions): Pro
   // The unique handoff reservation remains the replay guard: a retry with the
   // same idempotency key will return DUPLICATE and cannot dispatch twice.
   const terminalStatus = outcome.status;
-  const statusByOutcome: Record<string, HandoffStatus> = {
+  const statusByOutcome: Partial<Record<JobOutcome['status'], HandoffStatus>> = {
     FAILED: 'REJECTED',
     BLOCKED: 'BLOCKED',
     HUMAN_REVIEW: 'REVIEW_REQUIRED',
+    DEGRADED: 'REJECTED',
   };
-  const finalStatus = statusByOutcome[terminalStatus] ?? 'ACCEPTED';
-  const success = finalStatus === 'ACCEPTED' && jobRunId !== null;
+  // Only an explicit SUCCEEDED outcome with a durable JobRun id is accepted.
+  // Unknown, queued/running, degraded, or rowless outcomes fail closed.
+  const success = terminalStatus === 'SUCCEEDED' && jobRunId !== null;
+  const finalStatus: HandoffStatus = success
+    ? 'ACCEPTED'
+    : statusByOutcome[terminalStatus] ?? 'REJECTED';
   const finalReason = success
     ? 'Accepted and dispatched to the Job Runner.'
     : terminalStatus === 'FAILED'
