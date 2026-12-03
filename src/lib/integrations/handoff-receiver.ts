@@ -377,7 +377,11 @@ export async function receiveHandoff(raw: unknown, options: ReceiveOptions): Pro
         ? 'Job Runner blocked the delivery; no downstream work was accepted.'
         : terminalStatus === 'HUMAN_REVIEW'
           ? 'Job Runner held the delivery for human review; no autonomous work was accepted.'
-          : 'Job Runner did not return a durable job identifier; delivery was not accepted.';
+          : terminalStatus === 'DEGRADED'
+            ? 'Job Runner returned DEGRADED; delivery was not accepted as complete.'
+            : terminalStatus === 'SUCCEEDED'
+              ? 'Job Runner reported SUCCEEDED but did not return a durable job identifier; delivery was not accepted.'
+              : 'Job Runner returned a non-success or non-terminal outcome; delivery was not accepted.';
 
   try {
     await db.opportunityHandoff.update({
