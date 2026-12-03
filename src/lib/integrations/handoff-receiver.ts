@@ -348,16 +348,69 @@ export async function receiveHandoff(raw: unknown, options: ReceiveOptions): Pro
     };
   }
 
-  const jobRunId = outcome.jobId ?? null;
+  const jobRunId = outcome.jobId && outcome.jobId !== 'n/a' ? outcome.jobId : null;
   const opportunityId =
     (outcome.result as { opportunityId?: string | null } | null)?.opportunityId ?? null;
 
-  await db.opportunityHandoff
-    .update({
+  // The receiver must not persist ACCEPTED when the Job Runner returned a
+  // terminal non-success outcome or failed to create a durable JobRun.
+  // The unique handoff reservation remains the replay guard: a retry with the
+  // same idempotency key will return DUPLICATE and cannot dispatch twice.
+  const terminalStatus = outcome.status;
+  const statusByOutcome: Record<string, HandoffStatus> = {
+    FAILED: 'REJECTED',
+    BLOCKED: 'BLOCKED',
+    HUMAN_REVIEW: 'REVIEW_REQUIRED',
+  };
+  const finalStatus = statusByOutcome[terminalStatus] ?? 'ACCEPTED';
+  const success = finalStatus === 'ACCEPTED' && jobRunId !== null;
+  const finalReason = success
+    ? 'Accepted and dispatched to the Job Runner.'
+    : terminalStatus === 'FAILED'
+      ? 'Job Runner returned FAILED; delivery was not accepted.'
+      : terminalStatus === 'BLOCKED'
+        ? 'Job Runner blocked the delivery; no downstream work was accepted.'
+        : terminalStatus === 'HUMAN_REVIEW'
+          ? 'Job Runner held the delivery for human review; no autonomous work was accepted.'
+          : 'Job Runner did not return a durable job identifier; delivery was not accepted.';
+
+  try {
+    await db.opportunityHandoff.update({
       where: { idempotencyKey: envelope.idempotencyKey },
-      data: { jobRunId, opportunityId },
-    })
-    .catch(() => undefined);
+      data: {
+        jobRunId,
+        opportunityId,
+        status: success ? 'ACCEPTED' : finalStatus,
+        reason: finalReason,
+      },
+    });
+  } catch {
+    await audit(db, 'HANDOFF_ERROR', 'error', 'outcome-persistence-failed');
+    return {
+      ok: false,
+      status: 502,
+      error: 'Receiver could not persist the Job Runner outcome. Delivery status requires reconciliation.',
+    };
+  }
+
+  if (!success) {
+    const auditKind = terminalStatus === 'BLOCKED'
+      ? 'HANDOFF_BLOCKED'
+      : terminalStatus === 'HUMAN_REVIEW'
+        ? 'HANDOFF_REVIEW_REQUIRED'
+        : 'HANDOFF_ERROR';
+    const auditOutcome = terminalStatus === 'BLOCKED' || terminalStatus === 'HUMAN_REVIEW'
+      ? 'refused'
+      : 'error';
+    await audit(db, auditKind, auditOutcome, finalReason);
+    if (terminalStatus === 'BLOCKED') {
+      return { ok: false, status: 409, error: 'Delivery blocked by the Job Runner safety gate.', handoff: 'BLOCKED' };
+    }
+    if (terminalStatus === 'HUMAN_REVIEW') {
+      return { ok: false, status: 409, error: 'Delivery requires human review before execution.', handoff: 'REVIEW_REQUIRED' };
+    }
+    return { ok: false, status: 502, error: 'Job Runner did not complete the delivery successfully.' };
+  }
 
   await audit(db, 'HANDOFF_ACCEPTED', 'ok', fingerprint(reservation.id));
 
