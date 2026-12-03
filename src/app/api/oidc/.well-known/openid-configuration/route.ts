@@ -2,9 +2,9 @@ import { NextResponse } from "next/server";
 import { readOidcProviderConfig } from "@/lib/oidc/config";
 
 /**
- * Minimal OIDC discovery metadata.
- * No endpoint is advertised unless the default-off provider is fully configured.
- * Token/authorization endpoints are intentionally not implemented in this slice.
+ * Discovery is deliberately unavailable until a complete, tested OIDC provider
+ * contract exists. Advertising a partial issuer or empty protocol capabilities
+ * can mislead relying parties and must not be treated as a usable OP.
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,20 +18,10 @@ export async function GET() {
     );
   }
 
-  const { issuer } = result.config;
+  // This slice implements config validation only. Do not publish discovery
+  // metadata before authorization, token, JWKS and signing behavior exist.
   return NextResponse.json(
-    {
-      issuer,
-      response_types_supported: [],
-      subject_types_supported: ["public"],
-      id_token_signing_alg_values_supported: [],
-      claims_supported: ["iss", "sub", "aud", "iat", "exp", "nonce"],
-    },
-    {
-      headers: {
-        "Cache-Control": "no-store",
-        "X-Content-Type-Options": "nosniff",
-      },
-    },
+    { error: "OIDC provider is not ready" },
+    { status: 503, headers: { "Cache-Control": "no-store" } },
   );
 }
