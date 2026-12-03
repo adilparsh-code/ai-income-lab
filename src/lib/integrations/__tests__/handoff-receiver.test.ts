@@ -318,6 +318,70 @@ describe('HIGH-1 receiver', () => {
   });
 
   // 13. safe error response
+  it('17. does not report ACCEPTED when Job Runner returns FAILED without a durable job id', async () => {
+    const fake = makeFakeDb();
+    let calls = 0;
+    const runJob: HandoffRunJob = async () => {
+      calls += 1;
+      return {
+        jobId: 'n/a',
+        jobType: 'RESEARCH',
+        status: 'FAILED',
+        deduplicated: false,
+        result: null,
+        error: 'synthetic validation failure',
+        executionMode: 'MOCKED',
+        retryCount: 0,
+      } satisfies JobOutcome;
+    };
+
+    const first = await receiver.receiveHandoff(
+      validEnvelope({ idempotencyKey: 'idem-rowless-failed' }),
+      baseOptions(fake, runJob),
+    );
+
+    assert.equal(first.ok, false);
+    assert.equal(!first.ok && first.status, 502);
+    assert.equal(!first.ok && first.handoff, undefined);
+    assert.equal(calls, 1);
+
+    const row = fake.rows.get('idem-rowless-failed') as Record<string, unknown>;
+    assert.equal(row.status, 'REJECTED');
+    assert.equal(row.jobRunId, null);
+    assert.equal(row.reason, 'Job Runner returned FAILED; delivery was not accepted.');
+
+    const replay = await receiver.receiveHandoff(
+      validEnvelope({ idempotencyKey: 'idem-rowless-failed' }),
+      baseOptions(fake, runJob),
+    );
+    assert.equal(replay.ok, true);
+    assert.equal(replay.ok && replay.handoff, 'DUPLICATE');
+    assert.equal(calls, 1, 'same idempotency key must not redispatch a failed outcome');
+  });
+
+  it('18. preserves a durable Job Runner id for non-success outcomes', async () => {
+    const fake = makeFakeDb();
+    const runJob: HandoffRunJob = async () => ({
+      jobId: 'job-run-review',
+      jobType: 'RESEARCH',
+      status: 'HUMAN_REVIEW',
+      deduplicated: false,
+      result: null,
+      error: null,
+      executionMode: 'MOCKED',
+      retryCount: 0,
+    });
+    const result = await receiver.receiveHandoff(
+      validEnvelope({ idempotencyKey: 'idem-human-review' }),
+      baseOptions(fake, runJob),
+    );
+    assert.equal(result.ok, false);
+    assert.equal(!result.ok && result.status, 409);
+    const row = fake.rows.get('idem-human-review') as Record<string, unknown>;
+    assert.equal(row.status, 'REVIEW_REQUIRED');
+    assert.equal(row.jobRunId, 'job-run-review');
+  });
+
   it('13. returns a safe generic error when the Job Runner throws', async () => {
     const fake = makeFakeDb();
     const runJob: HandoffRunJob = async () => {
