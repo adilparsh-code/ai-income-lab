@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
 
 const AUTHORIZATION_CODE_TTL_MS = 90_000;
@@ -124,12 +124,5 @@ function sha256(value: string): string {
 function constantTimeEquals(left: string, right: string): boolean {
   const a = Buffer.from(left, "utf8");
   const b = Buffer.from(right, "utf8");
-  return a.length === b.length && a.length > 0 && requireTimingSafeEqual(a, b);
+  return a.length === b.length && a.length > 0 && timingSafeEqual(a, b);
 }
-
-function requireTimingSafeEqual(a: Buffer, b: Buffer): boolean {
-  // Imported statically from node:crypto through the function's closure.
-  return timingSafeEqual(a, b);
-}
-
-import { timingSafeEqual } from "node:crypto";
