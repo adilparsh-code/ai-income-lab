@@ -18,6 +18,14 @@ export type OidcProviderConfigResult =
   | { enabled: false; reason: "disabled" | "missing-config" | "invalid-config" }
   | { enabled: true; config: OidcProviderConfig };
 
+type OidcProviderEnv = Readonly<{
+  OIDC_ENABLED?: string;
+  OIDC_ISSUER?: string;
+  OIDC_AIA_CLIENT_ID?: string;
+  OIDC_SUBJECT_ID?: string;
+  OIDC_ALLOWED_REDIRECT_URIS?: string;
+}>;
+
 const MAX_ISSUER_LENGTH = 512;
 const MAX_CLIENT_ID_LENGTH = 200;
 const MAX_SUBJECT_LENGTH = 200;
@@ -57,7 +65,7 @@ export function parseExactRedirectUri(value: string): string | null {
 }
 
 export function readOidcProviderConfig(
-  env: NodeJS.ProcessEnv = process.env,
+  env: OidcProviderEnv = process.env,
 ): OidcProviderConfigResult {
   if (!isTruthy(env.OIDC_ENABLED)) return { enabled: false, reason: "disabled" };
 
