@@ -359,6 +359,67 @@ describe('HIGH-1 receiver', () => {
     assert.equal(calls, 1, 'same idempotency key must not redispatch a failed outcome');
   });
 
+  it('19. fails closed when SUCCEEDED has no durable JobRun id', async () => {
+    const fake = makeFakeDb();
+    let calls = 0;
+    const runJob: HandoffRunJob = async () => {
+      calls += 1;
+      return {
+        jobId: 'n/a',
+        jobType: 'RESEARCH',
+        status: 'SUCCEEDED',
+        deduplicated: false,
+        result: null,
+        error: null,
+        executionMode: 'MOCKED',
+        retryCount: 0,
+      };
+    };
+
+    const first = await receiver.receiveHandoff(
+      validEnvelope({ idempotencyKey: 'idem-rowless-success' }),
+      baseOptions(fake, runJob),
+    );
+    assert.equal(first.ok, false);
+    assert.equal(!first.ok && first.status, 502);
+
+    const row = fake.rows.get('idem-rowless-success') as Record<string, unknown>;
+    assert.equal(row.status, 'REJECTED');
+    assert.equal(row.jobRunId, null);
+
+    const replay = await receiver.receiveHandoff(
+      validEnvelope({ idempotencyKey: 'idem-rowless-success' }),
+      baseOptions(fake, runJob),
+    );
+    assert.equal(replay.ok, true);
+    assert.equal(replay.ok && replay.handoff, 'DUPLICATE');
+    assert.equal(calls, 1, 'rowless success must not be accepted or redispatched');
+  });
+
+  it('20. does not treat DEGRADED as an accepted handoff', async () => {
+    const fake = makeFakeDb();
+    const runJob: HandoffRunJob = async () => ({
+      jobId: 'job-run-degraded',
+      jobType: 'RESEARCH',
+      status: 'DEGRADED',
+      deduplicated: false,
+      result: null,
+      error: 'Provider unavailable',
+      executionMode: 'MOCKED',
+      retryCount: 1,
+    });
+
+    const result = await receiver.receiveHandoff(
+      validEnvelope({ idempotencyKey: 'idem-degraded' }),
+      baseOptions(fake, runJob),
+    );
+    assert.equal(result.ok, false);
+    assert.equal(!result.ok && result.status, 502);
+    const row = fake.rows.get('idem-degraded') as Record<string, unknown>;
+    assert.equal(row.status, 'REJECTED');
+    assert.equal(row.jobRunId, 'job-run-degraded');
+  });
+
   it('18. preserves a durable Job Runner id for non-success outcomes', async () => {
     const fake = makeFakeDb();
     const runJob: HandoffRunJob = async () => ({
