@@ -168,12 +168,16 @@ describe('HIGH-1 receiver', () => {
     assert.equal(rec.calls[0].jobType, 'RESEARCH');
     assert.equal(rec.calls[0].correlationId, 'corr-1');
     // The dispatched payload satisfies the real per-type contract: RESEARCH
-    // requires `researchObjective`, mapped from the envelope description.
+    // requires researchObjective and accepts the optional bounded fields.
     assert.equal(
       typeof rec.calls[0].payload.researchObjective === 'string' && rec.calls[0].payload.researchObjective.length > 0,
       true,
       'dispatched RESEARCH payload must carry a non-empty researchObjective',
     );
+    assert.equal(rec.calls[0].payload.marketCategory, 'MEDIA');
+    assert.deepEqual(rec.calls[0].payload.halalRequirements, [
+      'Server-side halal screening passed; Job Runner screens again before execution.',
+    ]);
     assert.ok(fake.rows.has('idem-1'));
   });
 
@@ -414,10 +418,13 @@ describe('HIGH-1 receiver', () => {
       baseOptions(fake, runJob),
     );
     assert.equal(result.ok, false);
-    assert.equal(!result.ok && result.status, 502);
+    assert.equal(!result.ok && result.status, 409);
+    assert.equal(!result.ok && result.handoff, 'REVIEW_REQUIRED');
     const row = fake.rows.get('idem-degraded') as Record<string, unknown>;
-    assert.equal(row.status, 'REJECTED');
+    assert.equal(row.status, 'REVIEW_REQUIRED');
     assert.equal(row.jobRunId, 'job-run-degraded');
+    assert.equal(row.reason,
+      'Job Runner returned DEGRADED; retryable work remains incomplete and requires operator review.');
   });
 
   it('18. preserves a durable Job Runner id for non-success outcomes', async () => {
