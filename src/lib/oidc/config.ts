@@ -31,6 +31,19 @@ const MAX_CLIENT_ID_LENGTH = 200;
 const MAX_SUBJECT_LENGTH = 200;
 const MAX_REDIRECT_URIS = 5;
 
+function processOidcProviderEnv(): OidcProviderEnv {
+  // Project only the variables this module consumes. NodeJS.ProcessEnv is an
+  // index-signature type and is not structurally compatible with this narrow
+  // optional-property interface under the repository's TypeScript settings.
+  return {
+    OIDC_ENABLED: process.env.OIDC_ENABLED,
+    OIDC_ISSUER: process.env.OIDC_ISSUER,
+    OIDC_AIA_CLIENT_ID: process.env.OIDC_AIA_CLIENT_ID,
+    OIDC_SUBJECT_ID: process.env.OIDC_SUBJECT_ID,
+    OIDC_ALLOWED_REDIRECT_URIS: process.env.OIDC_ALLOWED_REDIRECT_URIS,
+  };
+}
+
 function isTruthy(value: string | undefined): boolean {
   return ["1", "true", "yes", "on"].includes((value ?? "").trim().toLowerCase());
 }
@@ -65,7 +78,7 @@ export function parseExactRedirectUri(value: string): string | null {
 }
 
 export function readOidcProviderConfig(
-  env: OidcProviderEnv = process.env,
+  env: OidcProviderEnv = processOidcProviderEnv(),
 ): OidcProviderConfigResult {
   if (!isTruthy(env.OIDC_ENABLED)) return { enabled: false, reason: "disabled" };
 
