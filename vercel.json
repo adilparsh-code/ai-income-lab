@@ -1,5 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
-  "buildCommand": "npm run prisma:generate && if [ \"$VERCEL_ENV\" = \"production\" ]; then npm run prisma:migrate:deploy"
+  "buildCommand": "npm run prisma:generate && if [ \"$VERCEL_ENV\" = \"production\" ]; then npm run prisma:migrate:deploy; else echo \"Skipping migrate deploy (VERCEL_ENV=$VERCEL_ENV)\"; fi && npm run build"
 }
