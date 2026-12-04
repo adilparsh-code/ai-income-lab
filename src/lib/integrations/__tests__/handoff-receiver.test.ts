@@ -168,12 +168,16 @@ describe('HIGH-1 receiver', () => {
     assert.equal(rec.calls[0].jobType, 'RESEARCH');
     assert.equal(rec.calls[0].correlationId, 'corr-1');
     // The dispatched payload satisfies the real per-type contract: RESEARCH
-    // requires `researchObjective`, mapped from the envelope description.
+    // requires researchObjective and accepts the optional bounded fields.
     assert.equal(
       typeof rec.calls[0].payload.researchObjective === 'string' && rec.calls[0].payload.researchObjective.length > 0,
       true,
       'dispatched RESEARCH payload must carry a non-empty researchObjective',
     );
+    assert.equal(rec.calls[0].payload.marketCategory, 'MEDIA');
+    assert.deepEqual(rec.calls[0].payload.halalRequirements, [
+      'Server-side halal screening passed; Job Runner screens again before execution.',
+    ]);
     assert.ok(fake.rows.has('idem-1'));
   });
 
@@ -318,6 +322,134 @@ describe('HIGH-1 receiver', () => {
   });
 
   // 13. safe error response
+  it('17. does not report ACCEPTED when Job Runner returns FAILED without a durable job id', async () => {
+    const fake = makeFakeDb();
+    let calls = 0;
+    const runJob: HandoffRunJob = async () => {
+      calls += 1;
+      return {
+        jobId: 'n/a',
+        jobType: 'RESEARCH',
+        status: 'FAILED',
+        deduplicated: false,
+        result: null,
+        error: 'synthetic validation failure',
+        executionMode: 'MOCKED',
+        retryCount: 0,
+      } satisfies JobOutcome;
+    };
+
+    const first = await receiver.receiveHandoff(
+      validEnvelope({ idempotencyKey: 'idem-rowless-failed' }),
+      baseOptions(fake, runJob),
+    );
+
+    assert.equal(first.ok, false);
+    assert.equal(!first.ok && first.status, 502);
+    assert.equal(!first.ok && first.handoff, undefined);
+    assert.equal(calls, 1);
+
+    const row = fake.rows.get('idem-rowless-failed') as Record<string, unknown>;
+    assert.equal(row.status, 'REJECTED');
+    assert.equal(row.jobRunId, null);
+    assert.equal(row.reason, 'Job Runner returned FAILED; delivery was not accepted.');
+
+    const replay = await receiver.receiveHandoff(
+      validEnvelope({ idempotencyKey: 'idem-rowless-failed' }),
+      baseOptions(fake, runJob),
+    );
+    assert.equal(replay.ok, true);
+    assert.equal(replay.ok && replay.handoff, 'DUPLICATE');
+    assert.equal(calls, 1, 'same idempotency key must not redispatch a failed outcome');
+  });
+
+  it('19. fails closed when SUCCEEDED has no durable JobRun id', async () => {
+    const fake = makeFakeDb();
+    let calls = 0;
+    const runJob: HandoffRunJob = async () => {
+      calls += 1;
+      return {
+        jobId: 'n/a',
+        jobType: 'RESEARCH',
+        status: 'SUCCEEDED',
+        deduplicated: false,
+        result: null,
+        error: null,
+        executionMode: 'MOCKED',
+        retryCount: 0,
+      };
+    };
+
+    const first = await receiver.receiveHandoff(
+      validEnvelope({ idempotencyKey: 'idem-rowless-success' }),
+      baseOptions(fake, runJob),
+    );
+    assert.equal(first.ok, false);
+    assert.equal(!first.ok && first.status, 502);
+
+    const row = fake.rows.get('idem-rowless-success') as Record<string, unknown>;
+    assert.equal(row.status, 'REJECTED');
+    assert.equal(row.jobRunId, null);
+
+    const replay = await receiver.receiveHandoff(
+      validEnvelope({ idempotencyKey: 'idem-rowless-success' }),
+      baseOptions(fake, runJob),
+    );
+    assert.equal(replay.ok, true);
+    assert.equal(replay.ok && replay.handoff, 'DUPLICATE');
+    assert.equal(calls, 1, 'rowless success must not be accepted or redispatched');
+  });
+
+  it('20. does not treat DEGRADED as an accepted handoff', async () => {
+    const fake = makeFakeDb();
+    const runJob: HandoffRunJob = async () => ({
+      jobId: 'job-run-degraded',
+      jobType: 'RESEARCH',
+      status: 'DEGRADED',
+      deduplicated: false,
+      result: null,
+      error: 'Provider unavailable',
+      executionMode: 'MOCKED',
+      retryCount: 1,
+    });
+
+    const result = await receiver.receiveHandoff(
+      validEnvelope({ idempotencyKey: 'idem-degraded' }),
+      baseOptions(fake, runJob),
+    );
+    assert.equal(result.ok, false);
+    assert.equal(!result.ok && result.status, 409);
+    assert.equal(!result.ok && result.handoff, 'REVIEW_REQUIRED');
+    const row = fake.rows.get('idem-degraded') as Record<string, unknown>;
+    assert.equal(row.status, 'REVIEW_REQUIRED');
+    assert.equal(row.jobRunId, 'job-run-degraded');
+    assert.equal(row.reason,
+      'Job Runner returned DEGRADED; retryable work remains incomplete and requires operator review.');
+  });
+
+  it('18. preserves a durable Job Runner id for non-success outcomes', async () => {
+    const fake = makeFakeDb();
+    const runJob: HandoffRunJob = async () => ({
+      jobId: 'job-run-review',
+      jobType: 'RESEARCH',
+      status: 'HUMAN_REVIEW',
+      deduplicated: false,
+      result: null,
+      error: null,
+      executionMode: 'MOCKED',
+      retryCount: 0,
+    });
+    const result = await receiver.receiveHandoff(
+      validEnvelope({ idempotencyKey: 'idem-human-review' }),
+      baseOptions(fake, runJob),
+    );
+    assert.equal(result.ok, false);
+    assert.equal(!result.ok && result.status, 409);
+    const row = fake.rows.get('idem-human-review') as Record<string, unknown>;
+    assert.equal(row.status, 'REVIEW_REQUIRED');
+    assert.equal(row.jobRunId, 'job-run-review');
+  });
+
   it('13. returns a safe generic error when the Job Runner throws', async () => {
     const fake = makeFakeDb();
     const runJob: HandoffRunJob = async () => {
