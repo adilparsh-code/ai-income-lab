@@ -144,6 +144,39 @@ describe('ruflo runtime capability: honest 5-state machine', () => {
     connector.clearRufloOrchestrator();
   });
 
+  it('fails health verification when configured outbound Ruflo is unreachable', async () => {
+    const runtime = await importRuntime();
+    const connector = await importConnector();
+    connector.clearRufloOrchestrator();
+    connector.registerRufloOrchestrator({ id: 'ruflo-test-runtime' });
+
+    const previousUrl = process.env.RUFLO_MCP_URL;
+    const previousToken = process.env.RUFLO_MCP_TOKEN;
+    const previousLoopback = process.env.RUFLO_LIVE_TEST_URL;
+    try {
+      // The CI-only loopback allowance lets this test hit a closed local port
+      // without introducing a public dependency or changing production SSRF rules.
+      process.env.RUFLO_LIVE_TEST_URL = 'http://127.0.0.1:1';
+      process.env.RUFLO_MCP_URL = 'http://127.0.0.1:1';
+      process.env.RUFLO_MCP_TOKEN = 'test-outbound-token';
+
+      const health = await runtime.verifyRufloRuntime();
+      assert.equal(health.status, 'ERROR');
+      if (health.status === 'ERROR') assert.equal(health.failedCheck, 'outbound-ruflo');
+
+      const cap = await runtime.describeRufloRuntime();
+      assert.equal(cap.status, 'ERROR');
+    } finally {
+      if (previousUrl === undefined) delete process.env.RUFLO_MCP_URL;
+      else process.env.RUFLO_MCP_URL = previousUrl;
+      if (previousToken === undefined) delete process.env.RUFLO_MCP_TOKEN;
+      else process.env.RUFLO_MCP_TOKEN = previousToken;
+      if (previousLoopback === undefined) delete process.env.RUFLO_LIVE_TEST_URL;
+      else process.env.RUFLO_LIVE_TEST_URL = previousLoopback;
+      connector.clearRufloOrchestrator();
+    }
+  });
+
   it('ERROR when verification failed (handle registered but DB unreachable is simulated via missing health)', async () => {
     // The ERROR state requires a failed verification event in the audit trail.
     const runtime = await importRuntime();
