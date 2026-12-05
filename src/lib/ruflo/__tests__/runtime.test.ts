@@ -153,6 +153,10 @@ describe('ruflo runtime capability: honest 5-state machine', () => {
     const previousUrl = process.env.RUFLO_MCP_URL;
     const previousToken = process.env.RUFLO_MCP_TOKEN;
     const previousLoopback = process.env.RUFLO_LIVE_TEST_URL;
+    const previousHealthEvents = await (await import('@/lib/db')).db.securityEvent.findMany({
+      where: { kind: 'RUFLO_HEALTH', surface: 'ruflo:runtime' },
+      orderBy: { createdAt: 'asc' },
+    });
     try {
       // The CI-only loopback allowance lets this test hit a closed local port
       // without introducing a public dependency or changing production SSRF rules.
@@ -173,6 +177,21 @@ describe('ruflo runtime capability: honest 5-state machine', () => {
       else process.env.RUFLO_MCP_TOKEN = previousToken;
       if (previousLoopback === undefined) delete process.env.RUFLO_LIVE_TEST_URL;
       else process.env.RUFLO_LIVE_TEST_URL = previousLoopback;
+      // Restore prior health history so this failure case cannot leak ERROR
+      // into later capability-state tests.
+      const testDb = (await import('@/lib/db')).db;
+      await testDb.securityEvent.deleteMany({ where: { kind: 'RUFLO_HEALTH', surface: 'ruflo:runtime' } });
+      for (const event of previousHealthEvents) {
+        await testDb.securityEvent.create({
+          data: {
+            kind: event.kind,
+            surface: event.surface,
+            outcome: event.outcome,
+            detail: event.detail,
+            createdAt: event.createdAt,
+          },
+        });
+      }
       connector.clearRufloOrchestrator();
     }
   });
