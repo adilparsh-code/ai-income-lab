@@ -118,6 +118,11 @@ Publication claims `PUBLISHED` only after a verified provider round-trip
 | `RUFLO_MCP_URL` | **Outbound** base URL of a Ruflo V3 HTTP/MCP server that this app calls (distinct from the inbound runtime API above). | Outbound client not configured; no network calls. |
 | `RUFLO_MCP_TOKEN` | Bearer token for that outbound Ruflo server (optional). | Calls sent without a token. |
 | `RUFLO_MCP_TIMEOUT_MS` | Outbound call timeout in ms. | 10000. |
+
+When `RUFLO_MCP_URL` is configured, the authenticated Ruflo health check also
+probes the external `/health` endpoint. A failed or unreachable configured
+outbound runtime makes health verification return `ERROR`; with the URL unset,
+no outbound request is made and the inbound runtime API remains independent.
 | `RUFLO_RESEARCH_FRESHNESS_DAYS` | Window (days, positive number) in which existing research is reused. | 14 (also used for invalid or non-positive values). |
 
 ## External agent credentials (Agent Integration Contract v1, optional — API refuses when unset)
