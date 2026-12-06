@@ -106,3 +106,43 @@ describe('POST /api/agents/execute halal boundary', () => {
     assert.equal(test.getRegistryCalls(), 1);
   });
 });
+
+
+import { agentRegistry } from '../agent-registry';
+import type { AgentRequest } from '../types';
+
+describe('AgentRegistry final halal execution boundary', () => {
+  for (const verdict of ['NOT_ALLOWED', 'REVIEW_REQUIRED'] as const) {
+    it(`never invokes agent.execute() for ${verdict}`, async () => {
+      const agent = agentRegistry.getAgent('research');
+      assert.ok(agent, 'research agent must be registered');
+
+      let executeCalls = 0;
+      const originalExecute = agent.execute;
+      agent.execute = async (_request: AgentRequest) => {
+        executeCalls += 1;
+        throw new Error('agent.execute must not run when the halal gate blocks');
+      };
+
+      try {
+        const result = await agentRegistry.executeAgent({
+          agentType: 'research',
+          action: verdict === 'NOT_ALLOWED'
+            ? 'Research a casino betting platform'
+            : 'Evaluate conventional finance products',
+          input: {},
+        });
+
+        assert.equal(result.success, false);
+        assert.equal(
+          result.error,
+          verdict === 'NOT_ALLOWED' ? 'HALAL_NOT_ALLOWED' : 'HALAL_REVIEW_REQUIRED',
+        );
+        assert.equal(result.executionTime, 0);
+        assert.equal(executeCalls, 0, 'the final registry boundary must stop before agent execution');
+      } finally {
+        agent.execute = originalExecute;
+      }
+    });
+  }
+});
