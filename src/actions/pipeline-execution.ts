@@ -1,5 +1,5 @@
 import type { PipelineRequest, PipelineRunResult } from '@/lib/ruflo/orchestrator';
-import type { HalalExecutionResult } from '@/lib/halal-execution-gate';
+import type { HalalExecutionDecision } from '@/lib/halal-execution-gate';
 import {
   computeStageProgress,
   collectFindings,
@@ -15,7 +15,7 @@ export interface PipelineExecutionDependencies {
     objective: string;
     extraText: string;
     opportunityId?: string;
-  }) => Promise<HalalExecutionResult>;
+  }) => Promise<HalalExecutionDecision>;
   runPipeline: (input: PipelineRequest) => Promise<PipelineRunResult>;
 }
 
