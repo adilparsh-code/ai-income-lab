@@ -146,3 +146,45 @@ describe('AgentRegistry final halal execution boundary', () => {
     });
   }
 });
+
+describe('array-valued safety context', () => {
+  it('screens constraints[] at the HTTP boundary and never invokes the registry', async () => {
+    let registryCalls = 0;
+    let gateInput: HalalExecutionInput | undefined;
+    const handler = createAgentExecutionHandler({
+      guard: async () => ({}),
+      readBody: async () => ({ ok: true, value: {
+        agentType: 'product', action: 'create_product',
+        input: { productObjective: 'Build an education app', constraints: ['casino betting integration'] },
+      } }),
+      evaluate: async (input) => {
+        gateInput = input;
+        const blocked = /casino|betting/i.test(input.extraText ?? '');
+        return blocked
+          ? { allowed: false, status: 'NOT_ALLOWED', reasons: ['array item screened'] }
+          : { allowed: true, status: 'HALAL', reasons: [] };
+      },
+      executeAgent: async () => { registryCalls++; return { success: true, output: {}, reasoning: 'ok', evidenceType: 'AI_INFERENCE', executionTime: 1 }; },
+    });
+    const response = await handler(new Request('https://app.local/api/agents/execute', { method: 'POST', body: '{}' }));
+    assert.equal(response.status, 409);
+    assert.match(gateInput?.extraText ?? '', /constraints: casino betting integration/i);
+    assert.equal(registryCalls, 0);
+  });
+});
+
+describe('AgentRegistry array-valued final gate', () => {
+  it('does not dispatch when prohibited terms are nested in constraints[]', async () => {
+    const agent = agentRegistry.getAgent('research');
+    assert.ok(agent);
+    let calls=0; const original=agent.execute;
+    agent.execute=async()=>{calls++; throw new Error('unexpected dispatch');};
+    try {
+      const result=await agentRegistry.executeAgent({agentType:'research',action:'build a learning product',input:{constraints:['casino betting integration']}});
+      assert.equal(result.success,false);
+      assert.equal(result.error,'HALAL_NOT_ALLOWED');
+      assert.equal(result.executionTime,0);
+      assert.equal(calls,0);
+    } finally { agent.execute=original; }
+  });
+});
