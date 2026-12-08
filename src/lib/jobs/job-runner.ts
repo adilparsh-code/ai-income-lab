@@ -371,7 +371,7 @@ export async function runJob(
 
   // Unlinked requests must also be screened before dispatch. Include bounded,
   // allowlisted scalar and string-array inputs; never stringify arbitrary objects.
-  if (!opportunity) {
+  {
     const safety = screenAgentPayload(payload);
     if (safety.status === 'NOT_ALLOWED') {
       return finishRow(db, row, 'BLOCKED', null,
