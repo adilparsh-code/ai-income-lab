@@ -24,6 +24,10 @@ describe('halal safety text extraction', () => {
     );
   });
 
+  it('does not hide prohibited content behind clean scalar values', () => {
+    assert.equal(screenAgentPayload({ productObjective: 'Build an educational tool', constraints: ['gambling'] }).status, 'NOT_ALLOWED');
+  });
+
   it('accepts clean string-array input', () => {
     assert.equal(
       screenAgentPayload({ constraints: ['keep costs low'], halalRequirements: ['human review'] }).status,
