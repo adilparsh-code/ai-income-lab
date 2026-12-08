@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { AgentRequest, AgentResult, AgentType } from '@/lib/agents/types';
 import { evaluateHalalExecution, type HalalExecutionInput } from '@/lib/halal-execution-gate';
+import { extractHalalSafetyText } from '@/lib/halal-safety-text';
 import { logger } from '@/lib/server-log';
 
 const VALID_AGENT_TYPES: AgentType[] = [
@@ -66,36 +67,19 @@ export function createAgentExecutionHandler(dependencies: AgentExecutionHandlerD
       return NextResponse.json({ success: false, error: 'action is required and must be a non-empty string' }, { status: 400 });
     }
 
-    const objective = [
-      agentRequest.action,
-      ...Object.values(agentRequest.input).filter((value): value is string => typeof value === 'string'),
-    ].join(' ').slice(0, 12_000);
-    const safetyInput: Record<string, unknown> = {
-      ...agentRequest.input,
-      ...(typeof agentRequest.opportunityId === 'string'
-        ? { opportunityId: agentRequest.opportunityId }
-        : {}),
-    };
+    const safetyText = extractHalalSafetyText({
+      ...safetyInput,
+      action: agentRequest.action,
+    });
     const gate = await dependencies.evaluate({
-      objective,
-      description: [
-        safetyInput.customerProblem,
-        safetyInput.problemSolved,
-        safetyInput.productObjective,
-        safetyInput.validationObjective,
-        safetyInput.analyticsObjective,
-        safetyInput.analysisObjective,
-        safetyInput.researchObjective,
-        safetyInput.objective,
-      ].filter((value): value is string => typeof value === 'string').join(' '),
+      objective: safetyText || agentRequest.action,
+      description: safetyText,
       category: typeof safetyInput.category === 'string' ? safetyInput.category : '',
       businessModel: typeof safetyInput.businessModel === 'string' ? safetyInput.businessModel : '',
       monetizationMethod: typeof safetyInput.monetizationPreference === 'string'
         ? safetyInput.monetizationPreference
         : typeof safetyInput.monetizationMethod === 'string' ? safetyInput.monetizationMethod : '',
-      extraText: Array.isArray(safetyInput.halalRequirements)
-        ? safetyInput.halalRequirements.filter((value): value is string => typeof value === 'string').join(' ')
-        : '',
+      extraText: safetyText,
       opportunityId: agentRequest.opportunityId
         ?? (typeof safetyInput.opportunityId === 'string' ? safetyInput.opportunityId : undefined),
     });
