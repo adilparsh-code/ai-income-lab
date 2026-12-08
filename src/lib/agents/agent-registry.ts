@@ -6,6 +6,7 @@ import { ProductAgent } from './product-agent';
 import { AnalyticsAgent } from './analytics-agent';
 import { BusinessManagerAgent } from './business-manager-agent';
 import { evaluateHalalExecution, type HalalExecutionInput } from '@/lib/halal-execution-gate';
+import { extractHalalSafetyText } from '@/lib/halal-safety-text';
 
 class AgentRegistry {
   private agents: Map<AgentType, BaseAgent> = new Map();
@@ -39,32 +40,21 @@ class AgentRegistry {
     // Defense-in-depth: registry is the final common boundary before agent.execute().
     // HTTP, pipeline, and internal callers cannot bypass this check.
     const input = request.input as Record<string, unknown>;
-    const objective = [
-      request.action,
-      ...Object.values(input).filter((value): value is string => typeof value === 'string'),
-    ].join(' ').slice(0, 12_000);
     const opportunityId = request.opportunityId
       ?? (typeof input.opportunityId === 'string' ? input.opportunityId : undefined);
+    const safetyText = extractHalalSafetyText({
+      ...input,
+      action: request.action,
+    });
     const safetyInput: HalalExecutionInput = {
-      objective,
-      description: [
-        input.customerProblem,
-        input.problemSolved,
-        input.productObjective,
-        input.validationObjective,
-        input.analyticsObjective,
-        input.analysisObjective,
-        input.researchObjective,
-        input.objective,
-      ].filter((value): value is string => typeof value === 'string').join(' '),
+      objective: safetyText || request.action,
+      description: safetyText,
       category: typeof input.category === 'string' ? input.category : '',
       businessModel: typeof input.businessModel === 'string' ? input.businessModel : '',
       monetizationMethod: typeof input.monetizationPreference === 'string'
         ? input.monetizationPreference
         : typeof input.monetizationMethod === 'string' ? input.monetizationMethod : '',
-      extraText: Array.isArray(input.halalRequirements)
-        ? input.halalRequirements.filter((value): value is string => typeof value === 'string').join(' ')
-        : '',
+      extraText: safetyText,
       opportunityId,
     };
     const gate = await evaluateHalalExecution(safetyInput);
