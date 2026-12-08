@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  executeAdminGuardedPipelineRun,
   executePipelineRunWithDependencies,
   type PipelineExecutionDependencies,
 } from '../pipeline-execution';
@@ -67,5 +68,44 @@ describe('pipeline boundary with array context', () => {
     assert.equal(result.ok,true);
     if(result.ok){assert.equal(result.run.status,'HUMAN_REVIEW');assert.equal(result.run.executionTime,0);}
     assert.equal(calls,0);
+  });
+});
+
+describe('executePipelineRun actual admin guard boundary', () => {
+  it('rejects an unauthenticated action before evaluating halal or dispatching', async () => {
+    let evaluateCalls=0;
+    let pipelineCalls=0;
+    let error: unknown;
+    try {
+      await executeAdminGuardedPipelineRun(
+        {objective:'Build a school learning app'},
+        {
+          requireAdmin: async () => { throw new Error('Unauthorized: admin session required.'); },
+          evaluate: async () => {evaluateCalls++; return {allowed:true,status:'HALAL',reasons:[]};},
+          runPipeline: async (_input) => {pipelineCalls++; throw new Error('must not dispatch');},
+        },
+      );
+    } catch (caught) { error=caught; }
+    assert.ok(error instanceof Error);
+    assert.match((error as Error).message,/Unauthorized/);
+    assert.equal(evaluateCalls,0);
+    assert.equal(pipelineCalls,0);
+  });
+
+  it('runs the gate and still prevents dispatch for a human-review decision after admin auth', async () => {
+    let adminCalls=0;
+    let pipelineCalls=0;
+    const result=await executeAdminGuardedPipelineRun(
+      {objective:'Review a financing idea'},
+      {
+        requireAdmin: async () => {adminCalls++; return {id:'test-admin'};},
+        evaluate: async () => ({allowed:false,status:'REVIEW_REQUIRED',reasons:['review']}),
+        runPipeline: async (_input) => {pipelineCalls++; throw new Error('must not dispatch');},
+      },
+    );
+    assert.equal(adminCalls,1);
+    assert.equal(pipelineCalls,0);
+    assert.equal(result.ok,true);
+    if(result.ok) assert.equal(result.run.status,'HUMAN_REVIEW');
   });
 });
