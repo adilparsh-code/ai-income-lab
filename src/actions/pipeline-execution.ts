@@ -11,17 +11,24 @@ export type ExecutePipelineResult =
   | { ok: false; error: string };
 
 export interface PipelineExecutionDependencies {
-  evaluate: (input: {
-    objective: string;
-    extraText: string;
-    opportunityId?: string;
-  }) => Promise<HalalExecutionDecision>;
+  evaluate: (input: { objective: string; extraText: string; opportunityId?: string }) => Promise<HalalExecutionDecision>;
   runPipeline: (input: PipelineRequest) => Promise<PipelineRunResult>;
+}
+export interface AdminGuardedPipelineDependencies extends PipelineExecutionDependencies {
+  requireAdmin: () => Promise<unknown>;
+}
+
+export async function executeAdminGuardedPipelineRun(
+  input: PipelineRequest,
+  dependencies: AdminGuardedPipelineDependencies,
+): Promise<ExecutePipelineResult> {
+  await dependencies.requireAdmin();
+  return executePipelineRunWithDependencies(input, dependencies);
 }
 
 /**
- * Purely adapts the pipeline action boundary. The injected dependencies make
- * it possible to prove that blocked/review-held requests never dispatch.
+ * Pure adapter below auth; a deny/review decision returns a serializable
+ * envelope and never invokes the orchestrator.
  */
 export async function executePipelineRunWithDependencies(
   input: PipelineRequest,
@@ -31,10 +38,7 @@ export async function executePipelineRunWithDependencies(
     typeof input?.objective !== 'string' ||
     (typeof input.opportunityId !== 'string' && input.objective.trim().length === 0)
   ) {
-    return {
-      ok: false,
-      error: 'Select an opportunity or provide an objective to run the pipeline.',
-    };
+    return { ok: false, error: 'Select an opportunity or provide an objective to run the pipeline.' };
   }
 
   const gate = await dependencies.evaluate({
@@ -42,7 +46,6 @@ export async function executePipelineRunWithDependencies(
     extraText: (input.halalRequirements ?? []).join(' '),
     opportunityId: input.opportunityId,
   });
-
   if (!gate.allowed) {
     const blocked = gate.status === 'NOT_ALLOWED';
     const emptyFindings = collectFindings([]);
@@ -59,8 +62,7 @@ export async function executePipelineRunWithDependencies(
         progress: progress.map((stage) => ({
           ...stage,
           state: 'SKIPPED',
-          note: blocked
-            ? 'Not run: prohibited activity was identified by halal screening.'
+          note: blocked ? 'Not run: prohibited activity was identified by halal screening.'
             : 'Not run: qualified human halal review is required.',
         })),
         experimentPlan: [],
@@ -74,7 +76,6 @@ export async function executePipelineRunWithDependencies(
       },
     };
   }
-
   const run = await dependencies.runPipeline(input);
   return { ok: true, run };
 }
