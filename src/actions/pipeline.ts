@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { runPipeline } from '@/lib/ruflo/orchestrator';
 import { evaluateHalalExecution } from '@/lib/halal-execution-gate';
 import type { PipelineRequest } from '@/lib/ruflo/orchestrator';
-import { executePipelineRunWithDependencies, type ExecutePipelineResult } from './pipeline-execution';
+import { executeAdminGuardedPipelineRun, type ExecutePipelineResult } from './pipeline-execution';
 import { logger } from '@/lib/server-log';
 import { requireAdminAction } from '@/lib/agency/action-guard';
 
@@ -72,9 +72,9 @@ export async function getRecentPipelineRuns(limit = 5): Promise<PipelineRunSumma
 export async function executePipelineRun(
   input: PipelineRequest,
 ): Promise<ExecutePipelineResult> {
-  await requireAdminAction();
   try {
-    const result = await executePipelineRunWithDependencies(input, {
+    const result = await executeAdminGuardedPipelineRun(input, {
+      requireAdmin: requireAdminAction,
       evaluate: evaluateHalalExecution,
       runPipeline,
     });
