@@ -24,7 +24,6 @@
 import { randomUUID } from 'node:crypto';
 import { agentRegistry } from '@/lib/agents/agent-registry';
 import { runPipeline } from '@/lib/ruflo/orchestrator';
-import { screenForHalalCompliance } from '@/lib/halal-filter';
 import { screenAgentPayload } from '@/lib/agents/halal-safety-text';
 import { logger } from '@/lib/server-log';
 import {
