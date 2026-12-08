@@ -32,7 +32,7 @@
     "clsx": "^2.1.1",
     "dotenv": "^18.0.8",
     "lucide-react": "^1.45.0",
-    "next": "16.4.3",
+    "next": "16.5.1",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "recharts": "^3.10.1",
@@ -56,5 +56,15 @@
   },
   "engines": {
     "node": ">=22.18.0"
+  },
+  "overrides": {
+    "cross-spawn": "^7.0.6",
+    "tar": "^7.5.24",
+    "ws": "^8.23.0",
+    "hono": "^4.13.16",
+    "@hono/node-server": "^1.19.18",
+    "deepmerge-ts": "^8.0.0",
+    "lodash": "^4.17.24",
+    "mysql2": "^3.24.0"
   }
 }
