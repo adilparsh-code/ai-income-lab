@@ -40,11 +40,6 @@ jobs:
       - name: Unit tests
         run: npm test
 
-      - name: Dependency vulnerability audit (report only)
-        run: |
-          npm audit --json > npm-audit.json || true
-          node scripts/summarize-npm-audit.mjs npm-audit.json
-
       - name: Build
         run: npm run build
 
@@ -140,3 +135,31 @@ jobs:
       - name: Dump Ruflo logs on failure
         if: failure()
         run: cat /tmp/ruflo.log
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Generate package-wise npm audit report
+        run: |
+          npm audit --json > npm-audit.json || true
+          node scripts/summarize-npm-audit.mjs npm-audit.json
+
+      - name: Upload npm audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-audit-report
+          path: npm-audit.json
+          if-no-files-found: error
+          retention-days: 14
