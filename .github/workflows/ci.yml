@@ -41,7 +41,9 @@ jobs:
         run: npm test
 
       - name: Dependency vulnerability audit (report only)
-        run: npm audit --json > npm-audit.json || audit_status=$?; node scripts/summarize-npm-audit.mjs npm-audit.json; exit 0
+        run: |
+          npm audit --json > npm-audit.json || true
+          node scripts/summarize-npm-audit.mjs npm-audit.json
 
       - name: Build
         run: npm run build
