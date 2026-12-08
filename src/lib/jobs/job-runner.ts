@@ -25,6 +25,7 @@ import { randomUUID } from 'node:crypto';
 import { agentRegistry } from '@/lib/agents/agent-registry';
 import { runPipeline } from '@/lib/ruflo/orchestrator';
 import { screenForHalalCompliance } from '@/lib/halal-filter';
+import { screenAgentPayload } from '@/lib/agents/halal-safety-text';
 import { logger } from '@/lib/server-log';
 import {
   executeFactoryJob,
@@ -365,6 +366,20 @@ export async function runJob(
     if (opportunity.halalStatus === 'REVIEW_REQUIRED') {
       return finishRow(db, row, 'HUMAN_REVIEW', null,
         'Paused: opportunity halalStatus is REVIEW_REQUIRED. A qualified human must review before any execution.', null, row.retryCount);
+    }
+  }
+
+  // Unlinked requests must also be screened before dispatch. Include bounded,
+  // allowlisted scalar and string-array inputs; never stringify arbitrary objects.
+  if (!opportunity) {
+    const safety = screenAgentPayload(payload);
+    if (safety.status === 'NOT_ALLOWED') {
+      return finishRow(db, row, 'BLOCKED', null,
+        'Blocked: payload contains prohibited content. No agent or AI provider was invoked.', null, row.retryCount);
+    }
+    if (safety.status === 'REVIEW_REQUIRED') {
+      return finishRow(db, row, 'HUMAN_REVIEW', null,
+        'Paused: payload requires human halal review. No agent or AI provider was invoked.', null, row.retryCount);
     }
   }
 
@@ -726,24 +741,9 @@ async function executeSingleAgentJob(
   const executor = options.executeAgentJob ?? defaultAgentExecutor;
   const result = await executor(jobType, payload);
 
-  // Defense in depth: the runner screens free-text objectives too. A
-  // NOT_ALLOWED screen verdict upgrades the outcome to BLOCKED even if the
-  // agent's own gate somehow returned content (the agents already hard-block).
-  let humanReview = false;
-  let blocked = opportunity?.halalStatus === 'NOT_ALLOWED';
-  if (!blocked) {
-    const screen = screenForHalalCompliance(
-      firstString(payload, ['researchObjective', 'validationObjective', 'productObjective', 'analyticsObjective', 'objective']) ?? '',
-      firstString(payload, ['targetAudience', 'customerProblem']) ?? '',
-      opportunity?.category ?? 'Digital Products',
-      opportunity?.businessModel ?? 'Direct Sales',
-      firstString(payload, ['monetizationPreference']) ?? opportunity?.monetizationMethod ?? 'ONE_TIME_PURCHASE',
-    );
-    if (screen.status === 'NOT_ALLOWED') blocked = true;
-    else if (screen.status === 'REVIEW_REQUIRED') humanReview = true;
-  }
+  const humanReview = opportunity?.halalStatus === 'REVIEW_REQUIRED';
+  const blocked = opportunity?.halalStatus === 'NOT_ALLOWED';
 
-  const status = mapAgentOutcomeToStatus(result, humanReview, blocked);
   const summary = safeAgentResultSummary(result);
   const executionMode: JobExecutionMode = result.capabilityStatus === 'LIVE' ? 'LIVE' : 'MOCKED';
   const resultRef = summary.agentLogId ? { agentLogId: summary.agentLogId } : null;
