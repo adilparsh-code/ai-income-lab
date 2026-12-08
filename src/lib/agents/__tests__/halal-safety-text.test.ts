@@ -1,0 +1,53 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { screenAgentPayload, screenAgentRequest } from '../halal-safety-text';
+
+describe('halal safety text extraction', () => {
+  const prohibited = 'gambling casino platform';
+  const cases = [
+    ['constraints', { constraints: [prohibited] }],
+    ['validationConstraints', { validationConstraints: [prohibited] }],
+    ['keyAssumptions', { keyAssumptions: [prohibited] }],
+    ['halalRequirements', { halalRequirements: [prohibited] }],
+  ] as const;
+
+  for (const [field, input] of cases) {
+    it(`detects prohibited content in ${field}`, () => {
+      assert.equal(screenAgentPayload(input).status, 'NOT_ALLOWED');
+    });
+  }
+
+  it('detects review-required content inside allowlisted arrays', () => {
+    assert.equal(
+      screenAgentPayload({ constraints: ['interest-based finance'] }).status,
+      'REVIEW_REQUIRED',
+    );
+  });
+
+  it('accepts clean string-array input', () => {
+    assert.equal(
+      screenAgentPayload({ constraints: ['keep costs low'], halalRequirements: ['human review'] }).status,
+      'HALAL',
+    );
+  });
+
+  it('does not stringify arbitrary nested objects', () => {
+    assert.equal(
+      screenAgentPayload({ metadata: { description: prohibited } }).status,
+      'HALAL',
+    );
+  });
+
+  it('bounds array entry count, value length and aggregate text', () => {
+    const long = 'x'.repeat(20_000);
+    assert.equal(screenAgentPayload({ constraints: [long, prohibited] }).status, 'HALAL');
+    assert.equal(screenAgentPayload({ constraints: Array(100).fill('clean'), halalRequirements: [prohibited] }).status, 'HALAL');
+  });
+
+  it('screens action and allowlisted request scalars', () => {
+    assert.equal(
+      screenAgentRequest({ agentType: 'product', action: prohibited, input: {} }).status,
+      'NOT_ALLOWED',
+    );
+  });
+});
