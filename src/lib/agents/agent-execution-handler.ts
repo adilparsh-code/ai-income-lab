@@ -67,6 +67,12 @@ export function createAgentExecutionHandler(dependencies: AgentExecutionHandlerD
       return NextResponse.json({ success: false, error: 'action is required and must be a non-empty string' }, { status: 400 });
     }
 
+    const safetyInput: Record<string, unknown> = {
+      ...agentRequest.input,
+      ...(typeof agentRequest.opportunityId === 'string'
+        ? { opportunityId: agentRequest.opportunityId }
+        : {}),
+    };
     const safetyText = extractHalalSafetyText({
       ...safetyInput,
       action: agentRequest.action,
