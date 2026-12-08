@@ -3,9 +3,9 @@ import { runPipeline, type PipelineRequest, type PipelineRunResult } from '@/lib
 import { evaluateHalalExecution, type HalalExecutionDecision } from '@/lib/halal-execution-gate';
 import { logger } from '@/lib/server-log';
 import { PIPELINE_ORDER, type PipelineStage } from '@/lib/ruflo/pipeline-logic';
-import { guardOperatorEndpoint, readJsonBody, type BodyGuardVerdict } from '@/lib/security/guard';
+import { guardOperatorEndpoint, readJsonBody, type BodyGuardVerdict, type GuardFailure, type GuardSuccess } from '@/lib/security/guard';
 
-type OperatorGuard = { response: unknown; status: number } | { response?: undefined; status?: undefined };
+type OperatorGuard = GuardSuccess | GuardFailure;
 export interface RufloPipelineRouteDependencies {
   guard: (request: Request) => Promise<OperatorGuard>;
   readBody: (request: Request, options: { surface: string; maxChars: number }) => Promise<BodyGuardVerdict>;
