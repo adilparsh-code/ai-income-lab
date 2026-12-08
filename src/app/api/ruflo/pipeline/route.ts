@@ -90,3 +90,21 @@ export async function POST(request: Request) {
     );
   }
 }
+
+describe('pipeline boundary with array context', () => {
+  it('passes bounded halalRequirements arrays to the gate and prevents dispatch for a review hit', async () => {
+    let calls=0;
+    const result=await executePipelineRunWithDependencies(
+      {objective:'Review a business plan', halalRequirements:['conventional finance lending']},
+      {
+        evaluate: async (input) => /conventional finance/i.test(input.extraText)
+          ? {allowed:false,status:'REVIEW_REQUIRED',reasons:['array review']}
+          : {allowed:true,status:'HALAL',reasons:[]},
+        runPipeline: async () => {calls++; throw new Error('unexpected dispatch');},
+      },
+    );
+    assert.equal(result.ok,true);
+    if(result.ok){assert.equal(result.run.status,'HUMAN_REVIEW');assert.equal(result.run.executionTime,0);}
+    assert.equal(calls,0);
+  });
+});
