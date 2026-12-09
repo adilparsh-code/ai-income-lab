@@ -42,10 +42,19 @@ describe('halal safety text extraction', () => {
     );
   });
 
-  it('bounds array entry count, value length and aggregate text', () => {
+  it('fails closed when a value exceeds the per-value inspection budget', () => {
     const long = 'x'.repeat(20_000);
-    assert.equal(screenAgentPayload({ constraints: [long, prohibited] }).status, 'HALAL');
-    assert.equal(screenAgentPayload({ constraints: Array(100).fill('clean'), halalRequirements: [prohibited] }).status, 'HALAL');
+    assert.equal(screenAgentPayload({ constraints: [long, prohibited] }).status, 'REVIEW_REQUIRED');
+  });
+
+  it('fails closed when array entries exceed the aggregate inspection budget', () => {
+    const crowded = Array.from({ length: 40 }, () => 'clean'.repeat(50));
+    assert.equal(screenAgentPayload({ constraints: crowded, halalRequirements: [prohibited] }).status, 'REVIEW_REQUIRED');
+  });
+
+  it('fails closed when more than the maximum number of values are supplied', () => {
+    const crowded = Array.from({ length: 42 }, () => 'clean');
+    assert.equal(screenAgentPayload({ constraints: crowded, halalRequirements: [prohibited] }).status, 'REVIEW_REQUIRED');
   });
 
   it('screens action and allowlisted request scalars', () => {
