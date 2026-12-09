@@ -23,8 +23,16 @@ jobs:
           node-version: 24
           cache: npm
 
-      - name: Install dependencies
+      - name: Install dependencies and regenerate lockfile
         run: npm install
+
+      - name: Upload generated npm lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: generated-package-lock
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Validate Prisma 8 contract
         run: npm run prisma8:emit
@@ -148,8 +156,16 @@ jobs:
         with:
           node-version: 24
 
-      - name: Install dependencies
+      - name: Install dependencies and regenerate lockfile
         run: npm install
+
+      - name: Upload generated npm lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: generated-package-lock
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Generate package-wise npm audit report
         run: |
