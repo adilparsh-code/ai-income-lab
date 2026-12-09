@@ -747,6 +747,7 @@ async function executeSingleAgentJob(
   const executionMode: JobExecutionMode = result.capabilityStatus === 'LIVE' ? 'LIVE' : 'MOCKED';
   const resultRef = summary.agentLogId ? { agentLogId: summary.agentLogId } : null;
 
+  const status = mapAgentOutcomeToStatus(result, humanReview, blocked);
   return finishRow(db, row, status, summary, result.error ?? null, resultRef, row.retryCount, executionMode);
 }
 
