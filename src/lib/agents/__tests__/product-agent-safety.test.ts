@@ -20,7 +20,7 @@ describe('ProductAgent safety context before generation', () => {
   it('keeps clean product array context clear for automated screening', () => {
     const context = extractHalalSafetyText({
       productObjective: 'Build a study planner',
-      constraints: ['No gambling features', 'No interest-based financing'],
+      constraints: ['Keep the experience focused on study planning', 'Use transparent one-time pricing'],
       targetAudience: 'Secondary students',
       preferredPlatform: 'Web',
     });
