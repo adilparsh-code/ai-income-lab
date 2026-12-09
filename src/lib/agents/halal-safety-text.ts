@@ -47,10 +47,10 @@ function collectScreeningText(input: Record<string, unknown>): { text: string; t
   for (const key of ARRAY_FIELDS) {
     const field = input[key];
     if (!Array.isArray(field)) continue;
-    for (const item of field) {
-      append(item);
+    for (let index = 0; index < field.length; index += 1) {
+      append(field[index]);
       if (values.length >= MAX_VALUES || total >= MAX_TOTAL_LENGTH) {
-        if (field.slice(field.indexOf(item) + 1).some((remaining) => typeof remaining === 'string' && remaining.trim().length > 0)) truncated = true;
+        if (field.slice(index + 1).some((remaining) => typeof remaining === 'string' && remaining.trim().length > 0)) truncated = true;
         break;
       }
     }
