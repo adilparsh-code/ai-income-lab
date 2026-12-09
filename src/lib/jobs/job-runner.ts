@@ -368,7 +368,7 @@ export async function runJob(
     }
   }
 
-  // Unlinked requests must also be screened before dispatch. Include bounded,
+  // Every request is screened before dispatch, whether opportunity-linked or not. Include bounded,
   // allowlisted scalar and string-array inputs; never stringify arbitrary objects.
   {
     const safety = screenAgentPayload(payload);
