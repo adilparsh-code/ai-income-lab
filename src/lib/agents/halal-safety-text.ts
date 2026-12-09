@@ -22,15 +22,22 @@ export type AgentSafetyDecision =
   | { status: 'HALAL'; reasons: string[] }
   | { status: 'NOT_ALLOWED' | 'REVIEW_REQUIRED'; reasons: string[] };
 
-function collectScreeningText(input: Record<string, unknown>): string {
+const INPUT_LIMIT_REASONS = ['Safety screening input exceeded the bounded inspection budget. Human review is required.'];
+
+function collectScreeningText(input: Record<string, unknown>): { text: string; truncated: boolean } {
   const values: string[] = [];
   let total = 0;
+  let truncated = false;
   const append = (value: unknown) => {
-    if (values.length >= MAX_VALUES || total >= MAX_TOTAL_LENGTH) return;
     if (typeof value !== 'string') return;
-    const normalized = value.trim().slice(0, MAX_VALUE_LENGTH);
-    if (!normalized) return;
-    const bounded = normalized.slice(0, MAX_TOTAL_LENGTH - total);
+    const trimmed = value.trim();
+    if (!trimmed) return;
+    if (trimmed.length > MAX_VALUE_LENGTH || values.length >= MAX_VALUES || total >= MAX_TOTAL_LENGTH) {
+      truncated = true;
+      return;
+    }
+    const bounded = trimmed.slice(0, MAX_TOTAL_LENGTH - total);
+    if (bounded.length !== trimmed.length) truncated = true;
     if (!bounded) return;
     values.push(bounded);
     total += bounded.length;
@@ -42,18 +49,23 @@ function collectScreeningText(input: Record<string, unknown>): string {
     if (!Array.isArray(field)) continue;
     for (const item of field) {
       append(item);
-      if (values.length >= MAX_VALUES || total >= MAX_TOTAL_LENGTH) break;
+      if (values.length >= MAX_VALUES || total >= MAX_TOTAL_LENGTH) {
+        if (field.slice(field.indexOf(item) + 1).some((remaining) => typeof remaining === 'string' && remaining.trim().length > 0)) truncated = true;
+        break;
+      }
     }
   }
-  return values.join(' ');
+  return { text: values.join(' '), truncated };
 }
 
 /** Deterministic, bounded allowlist extraction. Arbitrary nested objects are never stringified. */
 export function screenAgentRequest(request: AgentRequest): AgentSafetyDecision {
-  const text = collectScreeningText({
+  const collected = collectScreeningText({
     ...request.input,
     action: request.action,
   });
+  if (collected.truncated) return { status: 'REVIEW_REQUIRED', reasons: INPUT_LIMIT_REASONS };
+  const text = collected.text;
   const result = screenForHalalCompliance(
     text,
     '',
