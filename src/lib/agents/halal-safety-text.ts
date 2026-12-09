@@ -7,7 +7,7 @@ const SCALAR_FIELDS = [
   'title', 'targetAudience', 'customerProblem', 'problemSolved',
   'preferredPlatform', 'budgetConstraints', 'businessModel',
   'monetizationPreference', 'monetizationMethod', 'category', 'decisionScope',
-  'preferredValidationMethod',
+  'preferredValidationMethod', 'geography', 'marketCategory',
 ] as const;
 
 const ARRAY_FIELDS = [
