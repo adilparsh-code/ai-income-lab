@@ -57,6 +57,16 @@ describe('halal safety text extraction', () => {
     assert.equal(screenAgentPayload({ constraints: crowded, halalRequirements: [prohibited] }).status, 'REVIEW_REQUIRED');
   });
 
+  it('screens research geography and marketCategory before provider dispatch', () => {
+    assert.equal(screenAgentPayload({ researchObjective: 'Find educational demand', geography: 'gambling' }).status, 'NOT_ALLOWED');
+    assert.equal(screenAgentPayload({ researchObjective: 'Find educational demand', marketCategory: 'interest-based finance' }).status, 'REVIEW_REQUIRED');
+  });
+
+  it('fails closed for oversized research geography and marketCategory values', () => {
+    assert.equal(screenAgentPayload({ geography: 'x'.repeat(2_001) }).status, 'REVIEW_REQUIRED');
+    assert.equal(screenAgentPayload({ marketCategory: 'x'.repeat(2_001) }).status, 'REVIEW_REQUIRED');
+  });
+
   it('screens action and allowlisted request scalars', () => {
     assert.equal(
       screenAgentRequest({ agentType: 'product', action: prohibited, input: {} }).status,
