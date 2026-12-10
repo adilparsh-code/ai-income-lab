@@ -1,0 +1,45 @@
+name: SSO Dependency Audit (Provider)
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies (match repository CI)
+        run: npm install
+      - name: Audit production dependencies
+        shell: bash
+        run: |
+          set +e
+          npm audit --omit=dev --json > npm-audit-production.json
+          audit_status=$?
+          node -e 'const r=require("./npm-audit-production.json"); const v=r.metadata?.vulnerabilities ?? {}; console.log(JSON.stringify(v,null,2)); if ((v.critical??0)>0) process.exit(1); if ((v.high??0)>0) console.log("HIGH advisories remain; review separately.")'
+          node_status=$?
+          if [ $node_status -ne 0 ]; then exit $node_status; fi
+          if [ $audit_status -ne 0 ]; then echo "npm audit reports advisories; inspect uploaded evidence."; fi
+      - name: Capture full dependency audit
+        if: always()
+        shell: bash
+        run: |
+          npm audit --json > npm-audit-full.json || true
+          node -e 'const r=require("./npm-audit-full.json"); console.log(JSON.stringify(r.metadata?.vulnerabilities ?? {},null,2))'
+      - name: Upload audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: provider-npm-audit
+          path: npm-audit-*.json
+          if-no-files-found: ignore
