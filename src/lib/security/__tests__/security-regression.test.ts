@@ -594,3 +594,64 @@ describe('secret-leakage sweep: client bundles and API surfaces', () => {
     assert.ok(!/output:\s*true/.test(source));
   });
 });
+
+
+// ---------------------------------------------------------------------------
+// T8 — direct Agent API linked-opportunity halal dispatch boundary
+// ---------------------------------------------------------------------------
+
+describe('direct agent API linked opportunity safety gate', () => {
+  it('blocks NOT_ALLOWED linked opportunities before AgentRegistry/provider dispatch', async () => {
+    const { db } = await import('@/lib/db');
+    const { agentRegistry } = await import('@/lib/agents/agent-registry');
+    const original = db.opportunity.findUnique;
+    const originalExecute = agentRegistry.executeAgent;
+    let dispatches = 0;
+    db.opportunity.findUnique = (async () => ({ halalStatus: 'NOT_ALLOWED' })) as typeof db.opportunity.findUnique;
+    agentRegistry.executeAgent = (async () => {
+      dispatches += 1;
+      throw new Error('must not dispatch');
+    }) as typeof agentRegistry.executeAgent;
+    try {
+      const { POST } = await import('@/app/api/agents/execute/route');
+      const request = new Request('http://app.local/api/agents/execute', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'http://app.local', 'user-agent': 'Mozilla/5.0' },
+        body: JSON.stringify({ agentType: 'research', action: 'research demand', opportunityId: 'opp-blocked', input: { researchObjective: 'Clean educational demand' } }),
+      });
+      const response = await POST(request);
+      assert.equal(response.status, 403);
+      assert.equal(dispatches, 0);
+    } finally {
+      db.opportunity.findUnique = original;
+      agentRegistry.executeAgent = originalExecute;
+    }
+  });
+
+  it('holds REVIEW_REQUIRED linked opportunities before AgentRegistry/provider dispatch', async () => {
+    const { db } = await import('@/lib/db');
+    const { agentRegistry } = await import('@/lib/agents/agent-registry');
+    const original = db.opportunity.findUnique;
+    const originalExecute = agentRegistry.executeAgent;
+    let dispatches = 0;
+    db.opportunity.findUnique = (async () => ({ halalStatus: 'REVIEW_REQUIRED' })) as typeof db.opportunity.findUnique;
+    agentRegistry.executeAgent = (async () => {
+      dispatches += 1;
+      throw new Error('must not dispatch');
+    }) as typeof agentRegistry.executeAgent;
+    try {
+      const { POST } = await import('@/app/api/agents/execute/route');
+      const request = new Request('http://app.local/api/agents/execute', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'http://app.local', 'user-agent': 'Mozilla/5.0' },
+        body: JSON.stringify({ agentType: 'research', action: 'research demand', opportunityId: 'opp-review', input: { researchObjective: 'Clean educational demand' } }),
+      });
+      const response = await POST(request);
+      assert.equal(response.status, 409);
+      assert.equal(dispatches, 0);
+    } finally {
+      db.opportunity.findUnique = original;
+      agentRegistry.executeAgent = originalExecute;
+    }
+  });
+});
