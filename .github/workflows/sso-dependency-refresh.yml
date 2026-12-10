@@ -1,0 +1,50 @@
+name: SSO Dependency Refresh and Verification (Provider)
+
+on:
+  push:
+    branches: [feat/sso-1b-provider-foundation]
+    paths:
+      - "package.json"
+      - ".github/workflows/sso-dependency-refresh.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/sso-1b-provider-foundation
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Generate repository-native npm lockfile
+        run: npm install
+      - name: Validate Prisma 8 contract
+        run: npm run prisma8:emit
+      - name: Validate Prisma 7 schema and migration history
+        run: |
+          npm run prisma:validate
+          npm run prisma:drift-check
+      - name: TypeScript
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - name: Production build
+        run: npm run build
+      - name: Commit npm-generated lockfile
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          if git diff --cached --quiet; then
+            echo "package-lock.json is already current"
+            exit 0
+          fi
+          git commit -m "chore(deps): commit npm-generated provider lockfile"
+          git push origin HEAD:feat/sso-1b-provider-foundation
