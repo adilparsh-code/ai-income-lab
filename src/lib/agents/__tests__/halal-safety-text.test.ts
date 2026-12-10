@@ -67,6 +67,13 @@ describe('halal safety text extraction', () => {
     assert.equal(screenAgentPayload({ marketCategory: 'x'.repeat(2_001) }).status, 'REVIEW_REQUIRED');
   });
 
+  it('preserves marketCategory as the category checked by the halal filter', () => {
+    assert.equal(screenAgentPayload({ researchObjective: 'Find educational demand', marketCategory: 'finance' }).status, 'REVIEW_REQUIRED');
+    assert.equal(screenAgentPayload({ researchObjective: 'Find educational demand', marketCategory: 'investment' }).status, 'REVIEW_REQUIRED');
+    assert.equal(screenAgentPayload({ researchObjective: 'Find educational demand', marketCategory: 'gambling' }).status, 'NOT_ALLOWED');
+    assert.equal(screenAgentPayload({ researchObjective: 'Find educational demand', marketCategory: 'education' }).status, 'HALAL');
+  });
+
   it('screens action and allowlisted request scalars', () => {
     assert.equal(
       screenAgentRequest({ agentType: 'product', action: prohibited, input: {} }).status,
