@@ -6,6 +6,7 @@ on:
     paths:
       - "package.json"
       - ".github/workflows/sso-dependency-refresh.yml"
+      - ".github/workflows/sso-dependency-audit.yml"
   workflow_dispatch:
 
 permissions:
