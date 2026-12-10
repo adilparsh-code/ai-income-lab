@@ -17,25 +17,43 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
-      - name: Install dependencies (match repository CI)
+      - name: Install dependencies (match provider CI)
         run: npm install
-      - name: Audit production dependencies
+      - name: Production dependency audit
         shell: bash
         run: |
           set +e
           npm audit --omit=dev --json > npm-audit-production.json
           audit_status=$?
-          node -e 'const r=require("./npm-audit-production.json"); const v=r.metadata?.vulnerabilities ?? {}; console.log(JSON.stringify(v,null,2)); if ((v.critical??0)>0) process.exit(1); if ((v.high??0)>0) console.log("HIGH advisories remain; review separately.")'
-          node_status=$?
-          if [ $node_status -ne 0 ]; then exit $node_status; fi
-          if [ $audit_status -ne 0 ]; then echo "npm audit reports advisories; inspect uploaded evidence."; fi
+          node - <<'NODE'
+          const fs = require("node:fs");
+          const report = JSON.parse(fs.readFileSync("npm-audit-production.json", "utf8"));
+          if (report.error || !report.metadata || !report.vulnerabilities) {
+            console.error("npm audit report is incomplete:", report.error ?? "missing report fields");
+            process.exit(2);
+          }
+          const counts = report.metadata.vulnerabilities;
+          console.log(JSON.stringify(counts, null, 2));
+          if ((counts.critical ?? 0) > 0) process.exit(1);
+          if ((counts.high ?? 0) > 0) console.log("HIGH advisories remain for review.");
+          NODE
+          parse_status=$?
+          if [ "$parse_status" -ne 0 ]; then exit "$parse_status"; fi
+          if [ "$audit_status" -ne 0 ]; then echo "npm audit found advisories; inspect uploaded evidence."; fi
       - name: Capture full dependency audit
         if: always()
         shell: bash
         run: |
           npm audit --json > npm-audit-full.json || true
-          node -e 'const r=require("./npm-audit-full.json"); console.log(JSON.stringify(r.metadata?.vulnerabilities ?? {},null,2))'
+          node - <<'NODE'
+          const fs = require("node:fs");
+          const report = JSON.parse(fs.readFileSync("npm-audit-full.json", "utf8"));
+          if (report.error || !report.metadata || !report.vulnerabilities) {
+            console.error("Full audit report is incomplete:", report.error ?? "missing report fields");
+            process.exit(2);
+          }
+          console.log(JSON.stringify(report.metadata.vulnerabilities, null, 2));
+          NODE
       - name: Upload audit evidence
         if: always()
         uses: actions/upload-artifact@v4
