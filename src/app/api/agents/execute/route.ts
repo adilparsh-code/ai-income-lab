@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { agentRegistry } from '@/lib/agents/agent-registry';
 import { AgentRequest, AgentType } from '@/lib/agents/types';
 import { logger } from '@/lib/server-log';
+import { db } from '@/lib/db';
+
 import { guardBrowserOrOperator, readJsonBody } from '@/lib/security/guard';
 
 const VALID_AGENT_TYPES: AgentType[] = [
@@ -51,6 +53,42 @@ export async function POST(request: Request) {
 
   if (typeof agentRequest.action !== 'string' || agentRequest.action.trim().length === 0) {
     return NextResponse.json({ success: false, error: 'action is required and must be a non-empty string' }, { status: 400 });
+  }
+
+  // A direct API dispatch must enforce the persisted opportunity verdict too.
+  // Job Runner is not on this route, so linked verdicts are checked here before
+  // AgentRegistry (and therefore before any agent/provider boundary).
+  if (agentRequest.opportunityId) {
+    try {
+      const opportunity = await db.opportunity.findUnique({
+        where: { id: agentRequest.opportunityId },
+        select: { halalStatus: true },
+      });
+      if (!opportunity) {
+        return NextResponse.json(
+          { success: false, error: 'Linked opportunity was not found; execution refused' },
+          { status: 404 },
+        );
+      }
+      if (opportunity.halalStatus === 'NOT_ALLOWED') {
+        return NextResponse.json(
+          { success: false, error: 'HALAL_NOT_ALLOWED', status: 'BLOCKED' },
+          { status: 403 },
+        );
+      }
+      if (opportunity.halalStatus !== 'HALAL') {
+        return NextResponse.json(
+          { success: false, error: 'HALAL_REVIEW_REQUIRED', status: 'HUMAN_REVIEW' },
+          { status: 409 },
+        );
+      }
+    } catch (error) {
+      logger.error('Linked opportunity safety lookup failed; refusing agent dispatch', error);
+      return NextResponse.json(
+        { success: false, error: 'Opportunity safety status unavailable; execution refused' },
+        { status: 503 },
+      );
+    }
   }
 
   logger.info('Agent execution started', {
