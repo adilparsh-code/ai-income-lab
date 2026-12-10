@@ -24,10 +24,11 @@ export type AgentSafetyDecision =
 
 const INPUT_LIMIT_REASONS = ['Safety screening input exceeded the bounded inspection budget. Human review is required.'];
 
-function collectScreeningText(input: Record<string, unknown>): { text: string; truncated: boolean } {
+function collectScreeningText(input: Record<string, unknown>): { text: string; category: string; truncated: boolean } {
   const values: string[] = [];
   let total = 0;
   let truncated = false;
+  const categoryValue = typeof input.marketCategory === 'string' ? input.marketCategory.trim() : '';
   const append = (value: unknown) => {
     if (typeof value !== 'string') return;
     const trimmed = value.trim();
@@ -55,7 +56,7 @@ function collectScreeningText(input: Record<string, unknown>): { text: string; t
       }
     }
   }
-  return { text: values.join(' '), truncated };
+  return { text: values.join(' '), category: categoryValue, truncated };
 }
 
 /** Deterministic, bounded allowlist extraction. Arbitrary nested objects are never stringified. */
@@ -69,7 +70,7 @@ export function screenAgentRequest(request: AgentRequest): AgentSafetyDecision {
   const result = screenForHalalCompliance(
     text,
     '',
-    'Digital Products',
+    collected.category || 'Digital Products',
     'Direct Sales',
     'ONE_TIME_PURCHASE',
   );
