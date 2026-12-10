@@ -24,7 +24,7 @@ jobs:
           node-version: 24
           cache: npm
       - name: Generate repository-native npm lockfile
-        run: npm install
+        run: rm -f package-lock.json && npm install
       - name: Validate Prisma 8 contract
         run: npm run prisma8:emit
       - name: Validate Prisma 7 schema and migration history
