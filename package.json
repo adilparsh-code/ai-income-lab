@@ -60,6 +60,8 @@
   "overrides": {
     "cross-spawn": "^7.1.1",
     "tar": "^8.0.2",
-    "ws": "^8.23.0"
+    "ws": "^8.23.0",
+    "prisma": "7.10.1",
+    "@prisma/prisma7": "7.10.1"
   }
 }
