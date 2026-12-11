@@ -607,7 +607,7 @@ describe('direct agent API linked opportunity safety gate', () => {
     const original = db.opportunity.findUnique;
     const originalExecute = agentRegistry.executeAgent;
     let dispatches = 0;
-    db.opportunity.findUnique = (async () => ({ halalStatus: 'NOT_ALLOWED' })) as typeof db.opportunity.findUnique;
+    db.opportunity.findUnique = (async () => ({ halalStatus: 'NOT_ALLOWED' } as unknown)) as typeof db.opportunity.findUnique;
     agentRegistry.executeAgent = (async () => {
       dispatches += 1;
       throw new Error('must not dispatch');
@@ -634,7 +634,7 @@ describe('direct agent API linked opportunity safety gate', () => {
     const original = db.opportunity.findUnique;
     const originalExecute = agentRegistry.executeAgent;
     let dispatches = 0;
-    db.opportunity.findUnique = (async () => ({ halalStatus: 'REVIEW_REQUIRED' })) as typeof db.opportunity.findUnique;
+    db.opportunity.findUnique = (async () => ({ halalStatus: 'REVIEW_REQUIRED' } as unknown)) as typeof db.opportunity.findUnique;
     agentRegistry.executeAgent = (async () => {
       dispatches += 1;
       throw new Error('must not dispatch');
@@ -655,3 +655,30 @@ describe('direct agent API linked opportunity safety gate', () => {
     }
   });
 });
+
+  it('blocks a nested input.opportunityId from the existing agent UI before dispatch', async () => {
+    const { db } = await import('@/lib/db');
+    const { agentRegistry } = await import('@/lib/agents/agent-registry');
+    const original = db.opportunity.findUnique;
+    const originalExecute = agentRegistry.executeAgent;
+    let dispatches = 0;
+    db.opportunity.findUnique = (async () => ({ halalStatus: 'REVIEW_REQUIRED' } as unknown)) as typeof db.opportunity.findUnique;
+    agentRegistry.executeAgent = (async () => {
+      dispatches += 1;
+      throw new Error('must not dispatch');
+    }) as typeof agentRegistry.executeAgent;
+    try {
+      const { POST } = await import('@/app/api/agents/execute/route');
+      const request = new Request('http://app.local/api/agents/execute', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'http://app.local', 'user-agent': 'Mozilla/5.0' },
+        body: JSON.stringify({ agentType: 'research', action: 'research demand', input: { opportunityId: 'opp-nested', researchObjective: 'Clean educational demand' } }),
+      });
+      const response = await POST(request);
+      assert.equal(response.status, 409);
+      assert.equal(dispatches, 0);
+    } finally {
+      db.opportunity.findUnique = original;
+      agentRegistry.executeAgent = originalExecute;
+    }
+  });
