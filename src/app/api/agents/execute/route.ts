@@ -34,17 +34,25 @@ export async function POST(request: Request) {
   const body = bodyGuard.value;
 
   const raw = body;
+  const rawInput = isRecord(raw.input) ? raw.input : {};
+  const topLevelOpportunityId = typeof raw.opportunityId === 'string' && raw.opportunityId.trim().length > 0
+    ? raw.opportunityId.trim()
+    : undefined;
+  const nestedOpportunityId = typeof rawInput.opportunityId === 'string' && rawInput.opportunityId.trim().length > 0
+    ? rawInput.opportunityId.trim()
+    : undefined;
+  if (topLevelOpportunityId && nestedOpportunityId && topLevelOpportunityId !== nestedOpportunityId) {
+    return NextResponse.json(
+      { success: false, error: 'Conflicting opportunity identifiers; execution refused' },
+      { status: 400 },
+    );
+  }
+  const linkedOpportunityId = topLevelOpportunityId ?? nestedOpportunityId;
   const agentRequest: AgentRequest = {
     agentType: raw.agentType as AgentType,
     action: typeof raw.action === 'string' ? raw.action : '',
-    input: isRecord(raw.input) ? raw.input : {},
-    ...(typeof raw.opportunityId === 'string' && raw.opportunityId.length > 0
-      ? { opportunityId: raw.opportunityId }
-      : typeof (isRecord(raw.input) ? raw.input.opportunityId : undefined) === 'string'
-        && typeof (isRecord(raw.input) ? raw.input.opportunityId : undefined) === 'string'
-        && String((raw.input as Record<string, unknown>).opportunityId).length > 0
-        ? { opportunityId: String((raw.input as Record<string, unknown>).opportunityId) }
-        : {}),
+    input: rawInput,
+    ...(linkedOpportunityId ? { opportunityId: linkedOpportunityId } : {}),
   };
 
   if (typeof agentRequest.agentType !== 'string' || !VALID_AGENT_TYPES.includes(agentRequest.agentType)) {
