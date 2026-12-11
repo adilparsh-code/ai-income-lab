@@ -40,7 +40,11 @@ export async function POST(request: Request) {
     input: isRecord(raw.input) ? raw.input : {},
     ...(typeof raw.opportunityId === 'string' && raw.opportunityId.length > 0
       ? { opportunityId: raw.opportunityId }
-      : {}),
+      : typeof (isRecord(raw.input) ? raw.input.opportunityId : undefined) === 'string'
+        && typeof (isRecord(raw.input) ? raw.input.opportunityId : undefined) === 'string'
+        && String((raw.input as Record<string, unknown>).opportunityId).length > 0
+        ? { opportunityId: String((raw.input as Record<string, unknown>).opportunityId) }
+        : {}),
   };
 
   if (typeof agentRequest.agentType !== 'string' || !VALID_AGENT_TYPES.includes(agentRequest.agentType)) {
