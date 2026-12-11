@@ -52,9 +52,7 @@
     "prisma": "8.0.0-rc.39",
     "tailwindcss": "^4",
     "tsx": "^4.23.13",
-    "typescript": "^5",
-    "@prisma/composer": "0.41.2",
-    "@prisma/composer-cli": "0.41.2"
+    "typescript": "^5"
   },
   "engines": {
     "node": ">=22.18.0"
