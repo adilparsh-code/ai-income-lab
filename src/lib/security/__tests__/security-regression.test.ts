@@ -601,6 +601,36 @@ describe('secret-leakage sweep: client bundles and API surfaces', () => {
 // ---------------------------------------------------------------------------
 
 describe('direct agent API linked opportunity safety gate', () => {
+  const TEST_OPERATOR_TOKEN = 'phase-6b2-agent-route-test-operator-token';
+  const TEST_RATE_LIMITS = new Map<string, { count: number; expiresAt: Date }>();
+  const savedControlToken = process.env.OPERATOR_CONTROL_TOKEN;
+  const savedRevenueToken = process.env.OPERATOR_REVENUE_TOKEN;
+  let guard: typeof import('@/lib/security/guard');
+
+  before(async () => {
+    process.env.OPERATOR_CONTROL_TOKEN = TEST_OPERATOR_TOKEN;
+    delete process.env.OPERATOR_REVENUE_TOKEN;
+    guard = await import('@/lib/security/guard');
+    guard.__setRateLimitStoreForTests({
+      async upsert({ bucketKey, windowKey, expiresAt }) {
+        const key = `${bucketKey}|${windowKey}`;
+        const row = { count: (TEST_RATE_LIMITS.get(key)?.count ?? 0) + 1, expiresAt };
+        TEST_RATE_LIMITS.set(key, row);
+        return row;
+      },
+    });
+  });
+
+  after(() => {
+    guard.__setRateLimitStoreForTests(null);
+    if (savedControlToken === undefined) delete process.env.OPERATOR_CONTROL_TOKEN;
+    else process.env.OPERATOR_CONTROL_TOKEN = savedControlToken;
+    if (savedRevenueToken === undefined) delete process.env.OPERATOR_REVENUE_TOKEN;
+    else process.env.OPERATOR_REVENUE_TOKEN = savedRevenueToken;
+    TEST_RATE_LIMITS.clear();
+  });
+
+
   it('blocks NOT_ALLOWED linked opportunities before AgentRegistry/provider dispatch', async () => {
     const { db } = await import('@/lib/db');
     const { agentRegistry } = await import('@/lib/agents/agent-registry');
@@ -616,7 +646,7 @@ describe('direct agent API linked opportunity safety gate', () => {
       const { POST } = await import('@/app/api/agents/execute/route');
       const request = new Request('http://app.local/api/agents/execute', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', origin: 'http://app.local', 'user-agent': 'Mozilla/5.0' },
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${TEST_OPERATOR_TOKEN}`, host: 'app.local', 'x-forwarded-for': '198.51.100.240', 'user-agent': 'Mozilla/5.0' },
         body: JSON.stringify({ agentType: 'research', action: 'research demand', opportunityId: 'opp-blocked', input: { researchObjective: 'Clean educational demand' } }),
       });
       const response = await POST(request);
@@ -643,7 +673,7 @@ describe('direct agent API linked opportunity safety gate', () => {
       const { POST } = await import('@/app/api/agents/execute/route');
       const request = new Request('http://app.local/api/agents/execute', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', origin: 'http://app.local', 'user-agent': 'Mozilla/5.0' },
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${TEST_OPERATOR_TOKEN}`, host: 'app.local', 'x-forwarded-for': '198.51.100.240', 'user-agent': 'Mozilla/5.0' },
         body: JSON.stringify({ agentType: 'research', action: 'research demand', opportunityId: 'opp-review', input: { researchObjective: 'Clean educational demand' } }),
       });
       const response = await POST(request);
@@ -669,7 +699,7 @@ describe('direct agent API linked opportunity safety gate', () => {
       const { POST } = await import('@/app/api/agents/execute/route');
       const request = new Request('http://app.local/api/agents/execute', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', origin: 'http://app.local', 'user-agent': 'Mozilla/5.0' },
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${TEST_OPERATOR_TOKEN}`, host: 'app.local', 'x-forwarded-for': '198.51.100.240', 'user-agent': 'Mozilla/5.0' },
         body: JSON.stringify({ agentType: 'research', action: 'research demand', input: { opportunityId: 'opp-nested', researchObjective: 'Clean educational demand' } }),
       });
       const response = await POST(request);
@@ -692,7 +722,7 @@ describe('direct agent API linked opportunity safety gate', () => {
     try {
       const { POST } = await import('@/app/api/agents/execute/route');
       const response = await POST(new Request('http://app.local/api/agents/execute', {
-        method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://app.local', 'user-agent': 'Mozilla/5.0' },
+        method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${TEST_OPERATOR_TOKEN}`, host: 'app.local', 'x-forwarded-for': '198.51.100.240', 'user-agent': 'Mozilla/5.0' },
         body: JSON.stringify({ agentType: 'research', action: 'research demand', opportunityId: 'missing-opportunity', input: {} }),
       }));
       assert.equal(response.status, 404);
@@ -714,7 +744,7 @@ describe('direct agent API linked opportunity safety gate', () => {
     try {
       const { POST } = await import('@/app/api/agents/execute/route');
       const response = await POST(new Request('http://app.local/api/agents/execute', {
-        method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://app.local', 'user-agent': 'Mozilla/5.0' },
+        method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${TEST_OPERATOR_TOKEN}`, host: 'app.local', 'x-forwarded-for': '198.51.100.240', 'user-agent': 'Mozilla/5.0' },
         body: JSON.stringify({ agentType: 'research', action: 'research demand', opportunityId: 'opportunity-error', input: {} }),
       }));
       assert.equal(response.status, 503);
@@ -737,7 +767,7 @@ describe('direct agent API linked opportunity safety gate', () => {
     try {
       const { POST } = await import('@/app/api/agents/execute/route');
       const response = await POST(new Request('http://app.local/api/agents/execute', {
-        method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://app.local', 'user-agent': 'Mozilla/5.0' },
+        method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${TEST_OPERATOR_TOKEN}`, host: 'app.local', 'x-forwarded-for': '198.51.100.240', 'user-agent': 'Mozilla/5.0' },
         body: JSON.stringify({ agentType: 'research', action: 'research demand', opportunityId: 'opp-a', input: { opportunityId: 'opp-b' } }),
       }));
       assert.equal(response.status, 400);
