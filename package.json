@@ -27,7 +27,7 @@
     "@prisma/adapter-libsql": "^7.10.0",
     "@prisma/adapter-pg": "^7.10.0",
     "@prisma/client": "^7.10.0",
-    "@prisma/orm-postgres": "8.0.0-rc.21",
+    "@prisma/orm-postgres": "8.0.0-rc.28",
     "@types/uuid": "^10.0.0",
     "clsx": "^2.1.1",
     "dotenv": "^18.0.8",
@@ -52,7 +52,9 @@
     "prisma": "8.0.0-rc.42",
     "tailwindcss": "^4",
     "tsx": "^4.23.13",
-    "typescript": "^5"
+    "typescript": "^5",
+    "@prisma/composer": "0.41.2",
+    "@prisma/composer-cli": "0.41.2"
   },
   "engines": {
     "node": ">=22.18.0"
