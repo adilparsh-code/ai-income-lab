@@ -27,7 +27,7 @@
     "@prisma/adapter-libsql": "^7.10.0",
     "@prisma/adapter-pg": "^7.10.0",
     "@prisma/client": "^7.10.0",
-    "@prisma/orm-postgres": "^8.0.0-rc.11",
+    "@prisma/orm-postgres": "8.0.0-rc.28",
     "@types/uuid": "^10.0.0",
     "clsx": "^2.1.1",
     "dotenv": "^18.0.8",
