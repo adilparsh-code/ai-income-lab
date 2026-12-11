@@ -607,7 +607,7 @@ describe('direct agent API linked opportunity safety gate', () => {
     const original = db.opportunity.findUnique;
     const originalExecute = agentRegistry.executeAgent;
     let dispatches = 0;
-    db.opportunity.findUnique = (async () => ({ halalStatus: 'NOT_ALLOWED' } as unknown)) as typeof db.opportunity.findUnique;
+    db.opportunity.findUnique = (async () => ({ halalStatus: 'NOT_ALLOWED' } as unknown)) as unknown as typeof db.opportunity.findUnique;
     agentRegistry.executeAgent = (async () => {
       dispatches += 1;
       throw new Error('must not dispatch');
@@ -634,7 +634,7 @@ describe('direct agent API linked opportunity safety gate', () => {
     const original = db.opportunity.findUnique;
     const originalExecute = agentRegistry.executeAgent;
     let dispatches = 0;
-    db.opportunity.findUnique = (async () => ({ halalStatus: 'REVIEW_REQUIRED' } as unknown)) as typeof db.opportunity.findUnique;
+    db.opportunity.findUnique = (async () => ({ halalStatus: 'REVIEW_REQUIRED' } as unknown)) as unknown as typeof db.opportunity.findUnique;
     agentRegistry.executeAgent = (async () => {
       dispatches += 1;
       throw new Error('must not dispatch');
@@ -660,7 +660,7 @@ describe('direct agent API linked opportunity safety gate', () => {
     const original = db.opportunity.findUnique;
     const originalExecute = agentRegistry.executeAgent;
     let dispatches = 0;
-    db.opportunity.findUnique = (async () => ({ halalStatus: 'REVIEW_REQUIRED' } as unknown)) as typeof db.opportunity.findUnique;
+    db.opportunity.findUnique = (async () => ({ halalStatus: 'REVIEW_REQUIRED' } as unknown)) as unknown as typeof db.opportunity.findUnique;
     agentRegistry.executeAgent = (async () => {
       dispatches += 1;
       throw new Error('must not dispatch');
@@ -732,7 +732,7 @@ describe('direct agent API linked opportunity safety gate', () => {
     const originalExecute = agentRegistry.executeAgent;
     let lookups = 0;
     let dispatches = 0;
-    db.opportunity.findUnique = (async () => { lookups += 1; return { halalStatus: 'HALAL' } as unknown; }) as typeof db.opportunity.findUnique;
+    db.opportunity.findUnique = (async () => { lookups += 1; return { halalStatus: 'HALAL' } as unknown; }) as unknown as typeof db.opportunity.findUnique;
     agentRegistry.executeAgent = (async () => { dispatches += 1; throw new Error('must not dispatch'); }) as typeof agentRegistry.executeAgent;
     try {
       const { POST } = await import('@/app/api/agents/execute/route');
