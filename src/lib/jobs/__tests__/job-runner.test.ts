@@ -336,6 +336,49 @@ describe('status mapping invariants (Phase 4.5.2)', () => {
 
 
 describe('pre-dispatch halal screening for string arrays (Phase 6B.2)', () => {
+  it('preserves registry review status and accounts for the executor action before dispatch', async () => {
+    const { db } = fakeDb();
+    let agentCalls = 0;
+    const outcome = await runJob(
+      'RESEARCH',
+      {
+        researchObjective: 'Plan',
+        constraints: Array.from({ length: 39 }, () => 'clean'),
+      },
+      'review-status-from-registry',
+      {
+        db,
+        executeAgentJob: async () => {
+          agentCalls += 1;
+          return {
+            success: false,
+            reasoning: 'Safety gate held the request for review',
+            evidenceType: 'AI_INFERENCE',
+            executionTime: 0,
+            error: 'HALAL_REVIEW_REQUIRED',
+          };
+        },
+      },
+    );
+
+    assert.equal(agentCalls, 1);
+    assert.equal(outcome.status, 'HUMAN_REVIEW');
+    const reread = await runJob(
+      'RESEARCH',
+      { researchObjective: 'Plan', constraints: Array.from({ length: 39 }, () => 'clean') },
+      'review-status-from-registry',
+      { db, executeAgentJob: async () => { throw new Error('idempotent reread must not dispatch'); } },
+    );
+    assert.equal(reread.status, 'HUMAN_REVIEW');
+  });
+
+  it('maps registry halal refusal without linked opportunity to explicit job statuses', () => {
+    assert.equal(mapAgentOutcomeToStatus({ success: false, error: 'HALAL_NOT_ALLOWED' }, false, false), 'BLOCKED');
+    assert.equal(mapAgentOutcomeToStatus({ success: false, error: 'HALAL_REVIEW_REQUIRED' }, false, false), 'HUMAN_REVIEW');
+    assert.equal(mapAgentOutcomeToStatus({ success: false, error: 'provider failed' }, false, false), 'FAILED');
+  });
+
+
   it('blocks prohibited terms in every relevant array without agent dispatch', async () => {
     const inputs = [
       { constraints: ['gambling casino site'] },
