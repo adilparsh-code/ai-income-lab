@@ -49,6 +49,10 @@ function collectScreeningText(input: Record<string, unknown>): { text: string; c
     const field = input[key];
     if (!Array.isArray(field)) continue;
     for (let index = 0; index < field.length; index += 1) {
+      if (typeof field[index] !== 'string') {
+        truncated = true;
+        break;
+      }
       append(field[index]);
       if (values.length >= MAX_VALUES || total >= MAX_TOTAL_LENGTH) {
         if (field.slice(index + 1).some((remaining) => typeof remaining === 'string' && remaining.trim().length > 0)) truncated = true;
