@@ -681,7 +681,8 @@ describe('direct agent API linked opportunity safety gate', { concurrency: false
     const { agentRegistry } = await import('@/lib/agents/agent-registry');
     const original = db.opportunity.findUnique;
     const originalExecute = agentRegistry.executeAgent;
-    let dispatches = 0;
+    let lookedUpId: string | undefined;
+    db.opportunity.findUnique = (async (args) => { lookedUpId = args.where.id; return ({ halalStatus: 'REVIEW_REQUIRED' } as unknown); }) as unknown as typeof db.opportunity.findUnique;
     db.opportunity.findUnique = (async () => ({ halalStatus: 'REVIEW_REQUIRED' } as unknown)) as unknown as typeof db.opportunity.findUnique;
     agentRegistry.executeAgent = (async () => {
       dispatches += 1;
@@ -696,6 +697,7 @@ describe('direct agent API linked opportunity safety gate', { concurrency: false
       });
       const response = await POST(request);
       assert.equal(response.status, 409);
+      assert.equal(lookedUpId, 'opp-review');
       assert.equal(dispatches, 0);
     } finally {
       db.opportunity.findUnique = original;
@@ -734,7 +736,8 @@ describe('direct agent API linked opportunity safety gate', { concurrency: false
     const { agentRegistry } = await import('@/lib/agents/agent-registry');
     const original = db.opportunity.findUnique;
     const originalExecute = agentRegistry.executeAgent;
-    let dispatches = 0;
+    let lookedUpId: string | undefined;
+    db.opportunity.findUnique = (async (args) => { lookedUpId = args.where.id; return null; }) as unknown as typeof db.opportunity.findUnique;
     db.opportunity.findUnique = (async () => null) as unknown as typeof db.opportunity.findUnique;
     agentRegistry.executeAgent = (async () => { dispatches += 1; throw new Error('must not dispatch'); }) as typeof agentRegistry.executeAgent;
     try {
@@ -744,6 +747,7 @@ describe('direct agent API linked opportunity safety gate', { concurrency: false
         body: JSON.stringify({ agentType: 'research', action: 'research demand', opportunityId: 'missing-opportunity', input: {} }),
       }));
       assert.equal(response.status, 404);
+      assert.equal(lookedUpId, 'missing-opportunity');
       assert.equal(dispatches, 0);
     } finally {
       db.opportunity.findUnique = original;
@@ -756,7 +760,8 @@ describe('direct agent API linked opportunity safety gate', { concurrency: false
     const { agentRegistry } = await import('@/lib/agents/agent-registry');
     const original = db.opportunity.findUnique;
     const originalExecute = agentRegistry.executeAgent;
-    let dispatches = 0;
+    let lookedUpId: string | undefined;
+    db.opportunity.findUnique = (async (args) => { lookedUpId = args.where.id; throw new Error('database unavailable'); }) as unknown as typeof db.opportunity.findUnique;
     db.opportunity.findUnique = (async () => { throw new Error('database unavailable'); }) as unknown as typeof db.opportunity.findUnique;
     agentRegistry.executeAgent = (async () => { dispatches += 1; throw new Error('must not dispatch'); }) as typeof agentRegistry.executeAgent;
     try {
@@ -766,6 +771,7 @@ describe('direct agent API linked opportunity safety gate', { concurrency: false
         body: JSON.stringify({ agentType: 'research', action: 'research demand', opportunityId: 'opportunity-error', input: {} }),
       }));
       assert.equal(response.status, 503);
+      assert.equal(lookedUpId, 'opportunity-error');
       assert.equal(dispatches, 0);
     } finally {
       db.opportunity.findUnique = original;
