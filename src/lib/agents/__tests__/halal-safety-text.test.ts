@@ -47,9 +47,21 @@ describe('halal safety text extraction', () => {
     assert.equal(screenAgentPayload({ constraints: [long, prohibited] }).status, 'REVIEW_REQUIRED');
   });
 
-  it('fails closed when array entries exceed the aggregate inspection budget', () => {
-    const crowded = Array.from({ length: 40 }, () => 'clean'.repeat(50));
-    assert.equal(screenAgentPayload({ constraints: crowded, halalRequirements: [prohibited] }).status, 'REVIEW_REQUIRED');
+  it('accepts the exact aggregate inspection boundary', () => {
+    const boundary = Array.from({ length: 6 }, () => 'x'.repeat(2_000));
+    assert.equal(screenAgentPayload({ constraints: boundary }).status, 'HALAL');
+  });
+
+  it('fails closed when clean entries exceed the aggregate inspection budget', () => {
+    const overBudget = Array.from({ length: 7 }, () => 'x'.repeat(2_000));
+    assert.equal(screenAgentPayload({ constraints: overBudget }).status, 'REVIEW_REQUIRED');
+  });
+
+  it('fails closed when a screened array contains a non-string entry', () => {
+    assert.equal(
+      screenAgentPayload({ productObjective: 'Build an educational planner', constraints: [{ description: prohibited }] }).status,
+      'REVIEW_REQUIRED',
+    );
   });
 
   it('fails closed when more than the maximum number of values are supplied', () => {
