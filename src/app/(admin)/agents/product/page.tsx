@@ -57,10 +57,10 @@ export default function ProductAgentPage() {
       });
 
       const data = await response.json();
-      if (data.success) {
+      if (data.success && response.ok) {
         setResult(data.output);
       } else {
-        setError(data.error || "Product Agent execution failed");
+        setError(data.reasoning || data.error || "Product Agent execution failed");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "An unknown error occurred");

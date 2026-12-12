@@ -10,8 +10,8 @@
 // - Unknown opportunity        → FAILED (missing opportunity; never retried).
 // - Opportunity NOT_ALLOWED    → BLOCKED. No agent, no AI call, no network.
 // - Opportunity REVIEW_REQUIRED→ HUMAN_REVIEW. No autonomous execution.
-// - HALAL (or no opportunity)  → execute through the existing agents, whose
-//   own deterministic halal screening still applies (defense in depth).
+// - HALAL                    → execute through the existing agents.
+// - No opportunity           → payload text is screened before dispatch.
 //
 // Retry policy: only provider/network-shaped failures (the agent-level result
 // reported fallbackUsed with a failure) are retryable, bounded by
@@ -351,11 +351,18 @@ export async function runJob(
     try {
       opportunity = await db.opportunity.findUnique({ where: { id: opportunityId } });
     } catch (error) {
-      logger.warn('Job opportunity lookup failed', { error: String(error).slice(0, 150) });
+      logger.error('Job opportunity lookup failed; refusing execution (fail-closed)', error, { jobId: row.id });
+      return finishRow(db, row, 'HUMAN_REVIEW', null,
+        'Paused: opportunity safety status could not be verified. No execution was performed.', null, row.retryCount);
     }
     if (!opportunity) {
       return finishRow(db, row, 'FAILED', null,
         `Opportunity "${opportunityId}" was not found.`, null, row.retryCount);
+    }
+    if (!['HALAL', 'REVIEW_REQUIRED', 'NOT_ALLOWED'].includes(opportunity.halalStatus)) {
+      logger.warn('Job opportunity has unknown halal verdict; refusing execution', { jobId: row.id, status: opportunity.halalStatus });
+      return finishRow(db, row, 'HUMAN_REVIEW', null,
+        'Paused: opportunity has no recognized halal verdict. No execution was performed.', null, row.retryCount);
     }
     if (opportunity.halalStatus === 'NOT_ALLOWED') {
       logger.info('Job blocked by halal gate (NOT_ALLOWED); no agent or AI call made', { jobType, opportunityId });
@@ -365,6 +372,34 @@ export async function runJob(
     if (opportunity.halalStatus === 'REVIEW_REQUIRED') {
       return finishRow(db, row, 'HUMAN_REVIEW', null,
         'Paused: opportunity halalStatus is REVIEW_REQUIRED. A qualified human must review before any execution.', null, row.retryCount);
+    }
+
+  } else {
+    // Jobs without a linked opportunity still require a pre-execution text screen.
+    const text = [
+      payload.objective,
+      payload.researchObjective,
+      payload.validationObjective,
+      payload.analyticsObjective,
+      payload.analysisObjective,
+      payload.productObjective,
+      payload.customerProblem,
+      payload.businessModel,
+      payload.monetizationPreference,
+      payload.monetizationMethod,
+      payload.category,
+      payload.halalRequirements,
+    ].flatMap((value) => Array.isArray(value) ? value : [value])
+      .filter((value): value is string => typeof value === 'string')
+      .join(' ');
+    const screen = screenForHalalCompliance(text, '', '', '', '');
+    if (screen.status === 'NOT_ALLOWED') {
+      return finishRow(db, row, 'BLOCKED', null,
+        'Blocked: job payload failed halal compliance screening. No agent or AI provider was invoked.', null, row.retryCount);
+    }
+    if (screen.status === 'REVIEW_REQUIRED') {
+      return finishRow(db, row, 'HUMAN_REVIEW', null,
+        'Paused: job payload requires qualified human halal review. No agent or AI provider was invoked.', null, row.retryCount);
     }
   }
 

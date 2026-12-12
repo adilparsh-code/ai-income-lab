@@ -216,6 +216,35 @@ describe('halal gating (Phase 4.5.2)', () => {
     assert.ok(rows[0].error?.includes('NOT_ALLOWED'));
   });
 
+  it('fails closed when opportunity safety lookup throws', async () => {
+    const { db } = fakeDb();
+    db.opportunity.findUnique = async () => { throw new Error('storage unavailable'); };
+    let agentCalled = false;
+    const outcome = await runJob('RESEARCH', { researchObjective: 'x', opportunityId: 'opp-lookup-fails' }, 'c-safety-lookup-fails', {
+      db,
+      executeAgentJob: async () => { agentCalled = true; throw new Error('must not run'); },
+    });
+    assert.equal(outcome.status, 'HUMAN_REVIEW');
+    assert.equal(agentCalled, false);
+    assert.match(outcome.error ?? '', /could not be verified/i);
+  });
+
+  it('holds jobs whose linked opportunity has an unknown halal verdict', async () => {
+    const { db } = fakeDb({
+      opportunity: {
+        id: 'opp-unknown', title: 'T', problemSolved: 'p', category: 'c',
+        businessModel: 'b', monetizationMethod: 'ONE_TIME_PURCHASE', halalStatus: 'PENDING',
+      },
+    });
+    let agentCalled = false;
+    const outcome = await runJob('RESEARCH', { researchObjective: 'x', opportunityId: 'opp-unknown' }, 'c-safety-unknown', {
+      db,
+      executeAgentJob: async () => { agentCalled = true; throw new Error('must not run'); },
+    });
+    assert.equal(outcome.status, 'HUMAN_REVIEW');
+    assert.equal(agentCalled, false);
+  });
+
   it('routes REVIEW_REQUIRED to HUMAN_REVIEW with no autonomous execution', async () => {
     const { db } = fakeDb({
       opportunity: {
@@ -228,6 +257,37 @@ describe('halal gating (Phase 4.5.2)', () => {
       { db, executeAgentJob: async () => { agentCalled = true; throw new Error('must not run'); } });
     assert.equal(outcome.status, 'HUMAN_REVIEW');
     assert.equal(agentCalled, false);
+  });
+
+  it('holds unlinked REVIEW_REQUIRED payloads before agent dispatch', async () => {
+    const { db } = fakeDb();
+    let agentCalled = false;
+    const outcome = await runJob('RESEARCH', {
+      researchObjective: 'Evaluate a conventional finance product',
+    }, 'c-safety-unlinked-review', {
+      db,
+      executeAgentJob: async () => { agentCalled = true; throw new Error('must not run'); },
+    });
+    assert.equal(outcome.status, 'HUMAN_REVIEW');
+    assert.equal(agentCalled, false);
+  });
+
+  it('does not invoke an executor for linked NOT_ALLOWED and REVIEW_REQUIRED verdicts', async () => {
+    for (const verdict of ['NOT_ALLOWED', 'REVIEW_REQUIRED'] as const) {
+      const { db } = fakeDb({
+        opportunity: {
+          id: 'opp-verdict', title: 'T', problemSolved: 'p', category: 'c',
+          businessModel: 'b', monetizationMethod: 'ONE_TIME_PURCHASE', halalStatus: verdict,
+        },
+      });
+      let calls = 0;
+      const outcome = await runJob('RESEARCH', { researchObjective: 'safe objective', opportunityId: 'opp-verdict' }, `corr-${verdict}`, {
+        db,
+        executeAgentJob: async () => { calls += 1; throw new Error('must not execute'); },
+      });
+      assert.equal(outcome.status, verdict === 'NOT_ALLOWED' ? 'BLOCKED' : 'HUMAN_REVIEW');
+      assert.equal(calls, 0);
+    }
   });
 
   it('upgrades to BLOCKED when the payload itself screens as NOT_ALLOWED (no opportunity)', async () => {

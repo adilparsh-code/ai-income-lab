@@ -8,6 +8,7 @@ import {
 } from './types';
 import { v4 as uuidv4 } from 'uuid';
 import { screenForHalalCompliance } from '@/lib/halal-filter';
+import { extractHalalSafetyText } from '@/lib/halal-safety-text';
 import { generateValidated } from '@/lib/ai/generate';
 import {
   PRODUCT_AI_SCHEMA,
@@ -231,9 +232,10 @@ export class ProductAgent extends BaseAgent {
       halalConsiderations.push('HALAL: Linked opportunity passed automated screening. This is a screening tool, not a religious authority.');
     }
 
+    const productSafetyText = extractHalalSafetyText(productRequest);
     const halalScreen = screenForHalalCompliance(
-      productRequest.productObjective,
-      productRequest.customerProblem || '',
+      productSafetyText || productRequest.productObjective,
+      productSafetyText,
       opportunity?.category || 'Digital Products',
       opportunity?.businessModel || 'Direct Sales',
       productRequest.monetizationPreference || opportunity?.monetizationMethod || 'ONE_TIME_PURCHASE'
