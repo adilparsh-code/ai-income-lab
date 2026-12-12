@@ -23,6 +23,7 @@ type JobTypeLike = Parameters<typeof runJob>[0];
 
 function fakeDb(overrides: {
   opportunity?: Record<string, unknown> | null;
+  opportunityLookupError?: boolean;
   existing?: JobRunRow | null;
 } = {}): { db: JobDb; rows: JobRunRow[]; recoveries: NewFailureRecordData[] } {
   const rows: JobRunRow[] = [];
@@ -32,6 +33,7 @@ function fakeDb(overrides: {
   const db: JobDb = {
     opportunity: {
       async findUnique({ where }) {
+        if (overrides.opportunityLookupError) throw new Error('database unavailable');
         if (overrides.opportunity === null) return null;
         const opp = overrides.opportunity ?? {
           id: where.id, title: 'Test Opp', problemSolved: 'p', category: 'Digital Products',
@@ -228,6 +230,41 @@ describe('halal gating (Phase 4.5.2)', () => {
       { db, executeAgentJob: async () => { agentCalled = true; throw new Error('must not run'); } });
     assert.equal(outcome.status, 'HUMAN_REVIEW');
     assert.equal(agentCalled, false);
+  });
+
+  it('holds an unrecognized linked opportunity verdict for human review', async () => {
+    const { db } = fakeDb({
+      opportunity: {
+        id: 'opp-unknown', title: 'T', problemSolved: 'p', category: 'education',
+        businessModel: 'Direct Sales', monetizationMethod: 'ONE_TIME_PURCHASE', halalStatus: 'PENDING',
+      },
+    });
+    let agentCalled = false;
+    const outcome = await runJob('RESEARCH', {
+      researchObjective: 'Research educational planner demand',
+      opportunityId: 'opp-unknown',
+    }, 'unknown-verdict', {
+      db,
+      executeAgentJob: async () => { agentCalled = true; throw new Error('must not run'); },
+    });
+    assert.equal(outcome.status, 'HUMAN_REVIEW');
+    assert.equal(agentCalled, false);
+    assert.match(outcome.error ?? '', /recognized halal verdict/i);
+  });
+
+  it('holds execution for human review when linked opportunity lookup fails', async () => {
+    const { db } = fakeDb({ opportunityLookupError: true });
+    let agentCalled = false;
+    const outcome = await runJob('RESEARCH', {
+      researchObjective: 'Research educational planner demand',
+      opportunityId: 'opp-db-error',
+    }, 'lookup-error', {
+      db,
+      executeAgentJob: async () => { agentCalled = true; throw new Error('must not run'); },
+    });
+    assert.equal(outcome.status, 'HUMAN_REVIEW');
+    assert.equal(agentCalled, false);
+    assert.match(outcome.error ?? '', /could not be verified/i);
   });
 
   it('upgrades to BLOCKED when the payload itself screens as NOT_ALLOWED (no opportunity)', async () => {
