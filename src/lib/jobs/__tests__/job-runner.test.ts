@@ -330,6 +330,7 @@ describe('status mapping invariants (Phase 4.5.2)', () => {
     assert.equal(mapAgentOutcomeToStatus({ success: true, fallbackUsed: true }, false, false), 'DEGRADED');
     assert.equal(mapAgentOutcomeToStatus({ success: false, fallbackUsed: true }, false, false), 'DEGRADED');
     assert.equal(mapAgentOutcomeToStatus({ success: false, error: 'HALAL_REVIEW_REQUIRED' }, false, false), 'HUMAN_REVIEW');
+    assert.equal(mapAgentOutcomeToStatus({ success: false, error: 'HALAL_NOT_ALLOWED' }, false, false), 'BLOCKED');
     assert.equal(mapAgentOutcomeToStatus({ success: false }, false, false), 'FAILED');
     assert.equal(mapAgentOutcomeToStatus({ success: true }, false, false), 'SUCCEEDED');
   });
