@@ -157,20 +157,26 @@ export async function enforceRateLimit(options: RateLimitOptions): Promise<RateL
   try {
     return await attempt();
   } catch {
-    // A failed counter write means this request was not reliably counted.
-    // A read-only fallback cannot prove future requests will be counted, so
-    // authorize no request while durable rate-limit storage is unavailable.
-    await auditSecurityEvent({
-      kind: 'RATE_LIMIT_STORAGE_FAILURE',
-      surface: options.surface,
-      outcome: 'error',
-      detail: 'counter-write-failed',
-    });
-    return {
-      allowed: false,
-      retryAfterSeconds: Math.max(1, options.windowSeconds),
-    };
-  }}
+    // A concurrent first-hit can lose the unique-key race. Retry once so a
+    // transient collision does not reject a request when the durable counter
+    // can still be written. If the retry also fails, fail closed: the request
+    // was not reliably counted, so no protected operation may proceed.
+    try {
+      return await attempt();
+    } catch {
+      await auditSecurityEvent({
+        kind: 'RATE_LIMIT_STORAGE_FAILURE',
+        surface: options.surface,
+        outcome: 'error',
+        detail: 'counter-write-failed',
+      });
+      return {
+        allowed: false,
+        retryAfterSeconds: Math.max(1, options.windowSeconds),
+        unavailable: true,
+      };
+    }
+  }
 
 // ---------------------------------------------------------------------------
 // 1. AUTH — operator credential gate (fail-closed)
