@@ -23,6 +23,7 @@ type JobTypeLike = Parameters<typeof runJob>[0];
 
 function fakeDb(overrides: {
   opportunity?: Record<string, unknown> | null;
+  opportunityLookupError?: boolean;
   existing?: JobRunRow | null;
 } = {}): { db: JobDb; rows: JobRunRow[]; recoveries: NewFailureRecordData[] } {
   const rows: JobRunRow[] = [];
@@ -32,6 +33,7 @@ function fakeDb(overrides: {
   const db: JobDb = {
     opportunity: {
       async findUnique({ where }) {
+        if (overrides.opportunityLookupError) throw new Error('database unavailable');
         if (overrides.opportunity === null) return null;
         const opp = overrides.opportunity ?? {
           id: where.id, title: 'Test Opp', problemSolved: 'p', category: 'Digital Products',
@@ -230,6 +232,41 @@ describe('halal gating (Phase 4.5.2)', () => {
     assert.equal(agentCalled, false);
   });
 
+  it('holds an unrecognized linked opportunity verdict for human review', async () => {
+    const { db } = fakeDb({
+      opportunity: {
+        id: 'opp-unknown', title: 'T', problemSolved: 'p', category: 'education',
+        businessModel: 'Direct Sales', monetizationMethod: 'ONE_TIME_PURCHASE', halalStatus: 'PENDING',
+      },
+    });
+    let agentCalled = false;
+    const outcome = await runJob('RESEARCH', {
+      researchObjective: 'Research educational planner demand',
+      opportunityId: 'opp-unknown',
+    }, 'unknown-verdict', {
+      db,
+      executeAgentJob: async () => { agentCalled = true; throw new Error('must not run'); },
+    });
+    assert.equal(outcome.status, 'HUMAN_REVIEW');
+    assert.equal(agentCalled, false);
+    assert.match(outcome.error ?? '', /recognized halal verdict/i);
+  });
+
+  it('holds execution for human review when linked opportunity lookup fails', async () => {
+    const { db } = fakeDb({ opportunityLookupError: true });
+    let agentCalled = false;
+    const outcome = await runJob('RESEARCH', {
+      researchObjective: 'Research educational planner demand',
+      opportunityId: 'opp-db-error',
+    }, 'lookup-error', {
+      db,
+      executeAgentJob: async () => { agentCalled = true; throw new Error('must not run'); },
+    });
+    assert.equal(outcome.status, 'HUMAN_REVIEW');
+    assert.equal(agentCalled, false);
+    assert.match(outcome.error ?? '', /could not be verified/i);
+  });
+
   it('upgrades to BLOCKED when the payload itself screens as NOT_ALLOWED (no opportunity)', async () => {
     const { db } = fakeDb();
     const outcome = await runJob('RESEARCH', { researchObjective: 'Launch a gambling and betting affiliate site' }, 'c7',
@@ -331,6 +368,56 @@ describe('status mapping invariants (Phase 4.5.2)', () => {
     assert.equal(mapAgentOutcomeToStatus({ success: false, fallbackUsed: true }, false, false), 'DEGRADED');
     assert.equal(mapAgentOutcomeToStatus({ success: false }, false, false), 'FAILED');
     assert.equal(mapAgentOutcomeToStatus({ success: true }, false, false), 'SUCCEEDED');
+  });
+});
+
+
+describe('pre-dispatch halal screening for string arrays (Phase 6B.2)', () => {
+  it('blocks prohibited terms in every relevant array without agent dispatch', async () => {
+    const inputs = [
+      { constraints: ['gambling casino site'] },
+      { validationConstraints: ['gambling casino site'] },
+      { keyAssumptions: ['gambling casino site'] },
+      { halalRequirements: ['gambling casino site'] },
+    ];
+    for (const [index, extra] of inputs.entries()) {
+      const { db } = fakeDb();
+      let agentCalls = 0;
+      const outcome = await runJob(
+        'RESEARCH',
+        { researchObjective: 'Research an educational planner', ...extra },
+        `array-block-${index}`,
+        { db, executeAgentJob: async () => { agentCalls += 1; throw new Error('must not dispatch'); } },
+      );
+      assert.equal(outcome.status, 'BLOCKED');
+      assert.equal(agentCalls, 0);
+    }
+  });
+
+  it('holds review-required terms in arrays before agent dispatch', async () => {
+    const { db } = fakeDb();
+    let agentCalls = 0;
+    const outcome = await runJob(
+      'RESEARCH',
+      { researchObjective: 'Research a service', constraints: ['interest-based finance'] },
+      'array-review',
+      { db, executeAgentJob: async () => { agentCalls += 1; throw new Error('must not dispatch'); } },
+    );
+    assert.equal(outcome.status, 'HUMAN_REVIEW');
+    assert.equal(agentCalls, 0);
+  });
+
+  it('allows clean allowlisted string arrays to reach the executor', async () => {
+    const { db } = fakeDb();
+    let agentCalls = 0;
+    const outcome = await runJob(
+      'RESEARCH',
+      { researchObjective: 'Research an educational planner', constraints: ['keep costs low'] },
+      'array-clean',
+      { db, executeAgentJob: async () => { agentCalls += 1; return await okAgent()('RESEARCH', {}); } },
+    );
+    assert.equal(outcome.status, 'SUCCEEDED');
+    assert.equal(agentCalls, 1);
   });
 });
 
