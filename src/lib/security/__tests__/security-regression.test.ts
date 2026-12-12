@@ -616,7 +616,7 @@ describe('direct agent API linked opportunity safety gate', () => {
       const { POST } = await import('@/app/api/agents/execute/route');
       const request = new Request('http://app.local/api/agents/execute', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', origin: 'http://app.local', host: 'app.local', 'user-agent': 'Mozilla/5.0' },
+        headers: { 'content-type': 'application/json', origin: 'http://app.local', host: 'app.local', 'user-agent': 'Mozilla/5.0', authorization: 'Bearer op-sec-test-token-7f3a9c2e1d5b' },
         body: JSON.stringify({ agentType: 'research', action: 'research demand', opportunityId: 'opp-blocked', input: { researchObjective: 'Clean educational demand' } }),
       });
       const response = await POST(request);
@@ -643,7 +643,7 @@ describe('direct agent API linked opportunity safety gate', () => {
       const { POST } = await import('@/app/api/agents/execute/route');
       const request = new Request('http://app.local/api/agents/execute', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', origin: 'http://app.local', host: 'app.local', 'user-agent': 'Mozilla/5.0' },
+        headers: { 'content-type': 'application/json', origin: 'http://app.local', host: 'app.local', 'user-agent': 'Mozilla/5.0', authorization: 'Bearer op-sec-test-token-7f3a9c2e1d5b' },
         body: JSON.stringify({ agentType: 'research', action: 'research demand', opportunityId: 'opp-review', input: { researchObjective: 'Clean educational demand' } }),
       });
       const response = await POST(request);
@@ -669,7 +669,7 @@ describe('direct agent API linked opportunity safety gate', () => {
       const { POST } = await import('@/app/api/agents/execute/route');
       const request = new Request('http://app.local/api/agents/execute', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', origin: 'http://app.local', host: 'app.local', 'user-agent': 'Mozilla/5.0' },
+        headers: { 'content-type': 'application/json', origin: 'http://app.local', host: 'app.local', 'user-agent': 'Mozilla/5.0', authorization: 'Bearer op-sec-test-token-7f3a9c2e1d5b' },
         body: JSON.stringify({ agentType: 'research', action: 'research demand', input: { opportunityId: 'opp-nested', researchObjective: 'Clean educational demand' } }),
       });
       const response = await POST(request);
@@ -692,7 +692,7 @@ describe('direct agent API linked opportunity safety gate', () => {
     try {
       const { POST } = await import('@/app/api/agents/execute/route');
       const response = await POST(new Request('http://app.local/api/agents/execute', {
-        method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://app.local', host: 'app.local', 'user-agent': 'Mozilla/5.0' },
+        method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://app.local', host: 'app.local', 'user-agent': 'Mozilla/5.0', authorization: 'Bearer op-sec-test-token-7f3a9c2e1d5b' },
         body: JSON.stringify({ agentType: 'research', action: 'research demand', opportunityId: 'missing-opportunity', input: {} }),
       }));
       assert.equal(response.status, 404);
@@ -714,7 +714,7 @@ describe('direct agent API linked opportunity safety gate', () => {
     try {
       const { POST } = await import('@/app/api/agents/execute/route');
       const response = await POST(new Request('http://app.local/api/agents/execute', {
-        method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://app.local', host: 'app.local', 'user-agent': 'Mozilla/5.0' },
+        method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://app.local', host: 'app.local', 'user-agent': 'Mozilla/5.0', authorization: 'Bearer op-sec-test-token-7f3a9c2e1d5b' },
         body: JSON.stringify({ agentType: 'research', action: 'research demand', opportunityId: 'opportunity-error', input: {} }),
       }));
       assert.equal(response.status, 503);
@@ -737,7 +737,7 @@ describe('direct agent API linked opportunity safety gate', () => {
     try {
       const { POST } = await import('@/app/api/agents/execute/route');
       const response = await POST(new Request('http://app.local/api/agents/execute', {
-        method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://app.local', host: 'app.local', 'user-agent': 'Mozilla/5.0' },
+        method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://app.local', host: 'app.local', 'user-agent': 'Mozilla/5.0', authorization: 'Bearer op-sec-test-token-7f3a9c2e1d5b' },
         body: JSON.stringify({ agentType: 'research', action: 'research demand', opportunityId: 'opp-a', input: { opportunityId: 'opp-b' } }),
       }));
       assert.equal(response.status, 400);
