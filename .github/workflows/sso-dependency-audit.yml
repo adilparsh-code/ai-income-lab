@@ -1,0 +1,63 @@
+name: SSO Dependency Audit (Provider)
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install dependencies (match provider CI)
+        run: rm -rf node_modules package-lock.json && npm install
+      - name: Production dependency audit
+        shell: bash
+        run: |
+          set +e
+          npm audit --omit=dev --json > npm-audit-production.json
+          audit_status=$?
+          node - <<'NODE'
+          const fs = require("node:fs");
+          const report = JSON.parse(fs.readFileSync("npm-audit-production.json", "utf8"));
+          if (report.error || !report.metadata || !report.vulnerabilities) {
+            console.error("npm audit report is incomplete:", report.error ?? "missing report fields");
+            process.exit(2);
+          }
+          const counts = report.metadata.vulnerabilities;
+          console.log(JSON.stringify(counts, null, 2));
+          if ((counts.critical ?? 0) > 0) process.exit(1);
+          if ((counts.high ?? 0) > 0) console.log("HIGH advisories remain for review.");
+          NODE
+          parse_status=$?
+          if [ "$parse_status" -ne 0 ]; then exit "$parse_status"; fi
+          if [ "$audit_status" -ne 0 ]; then echo "npm audit found advisories; inspect uploaded evidence."; fi
+      - name: Capture full dependency audit
+        if: always()
+        shell: bash
+        run: |
+          npm audit --json > npm-audit-full.json || true
+          node - <<'NODE'
+          const fs = require("node:fs");
+          const report = JSON.parse(fs.readFileSync("npm-audit-full.json", "utf8"));
+          if (report.error || !report.metadata || !report.vulnerabilities) {
+            console.error("Full audit report is incomplete:", report.error ?? "missing report fields");
+            process.exit(2);
+          }
+          console.log(JSON.stringify(report.metadata.vulnerabilities, null, 2));
+          NODE
+      - name: Upload audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: provider-npm-audit
+          path: npm-audit-*.json
+          if-no-files-found: ignore

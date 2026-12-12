@@ -26,35 +26,45 @@
   "dependencies": {
     "@prisma/adapter-libsql": "^7.10.0",
     "@prisma/adapter-pg": "^7.10.0",
-    "@prisma/client": "^7.10.0",
-    "@prisma/orm-postgres": "^8.0.0-rc.11",
+    "@prisma/client": "7.10.1",
+    "@prisma/orm-postgres": "8.0.0-rc.28",
     "@types/uuid": "^10.0.0",
     "clsx": "^2.1.1",
     "dotenv": "^18.0.8",
     "lucide-react": "^1.45.0",
-    "next": "16.4.3",
+    "next": "16.4.5",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "recharts": "^3.10.1",
     "tailwind-merge": "^3.6.0",
     "uuid": "^14.0.2",
     "undici": "^7.30.0",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "@prisma/orm-framework": "8.0.0-rc.28",
+    "@prisma/orm-family-sql": "8.0.0-rc.28",
+    "@prisma/orm-target-postgres": "8.0.0-rc.28",
+    "@prisma/orm-toolchain": "8.0.0-rc.28"
   },
   "devDependencies": {
-    "@prisma/prisma7": "7.10.0",
+    "@prisma/prisma7": "7.10.1",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.4.3",
-    "prisma": "^8.0.0-rc.15",
+    "eslint-config-next": "16.4.5",
+    "prisma": "8.0.0-rc.41",
     "tailwindcss": "^4",
     "tsx": "^4.23.13",
     "typescript": "^5"
   },
   "engines": {
     "node": ">=22.18.0"
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.1",
+    "tar": "^8.0.2",
+    "ws": "^8.23.0",
+    "effect": "^3.22.1"
   }
 }

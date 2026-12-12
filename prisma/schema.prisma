@@ -2219,3 +2219,23 @@ model HalalReview {
 
   @@index([opportunityId, createdAt])
 }
+
+
+// SSO-1B — hashed, short-lived, single-use OIDC authorization codes.
+model OidcAuthorizationCode {
+  id             String    @id @default(cuid())
+  codeHash       String    @unique
+  clientId       String
+  redirectUri    String
+  subject        String
+  codeChallenge  String
+  nonce          String
+  scope          String
+  expiresAt      DateTime
+  consumedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([expiresAt])
+  @@index([clientId, createdAt])
+  @@index([subject])
+}
