@@ -14,7 +14,7 @@
 // Everything is hermetic: temp DB, no network, no AI provider calls.
 // ============================================================================
 
-import { describe, it, before, after, mock } from 'node:test';
+import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, readdirSync, statSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -347,11 +347,14 @@ describe('guard chain: fail-closed auth, durable rate limits, body caps', () => 
     assert.equal(second.allowed, true);
   });
 
-  it('fails closed when the rate-limit counter write fails', async () => {
+  it('fails closed when the rate-limit counter remains unavailable', async () => {
     const guard = await importGuard();
-    const { db } = await import('@/lib/db');
-    mock.method(db.rateLimitWindow, 'upsert', async () => {
-      throw new Error('simulated rate-limit storage failure');
+    let attempts = 0;
+    guard.__setRateLimitStoreForTests({
+      upsert: async () => {
+        attempts += 1;
+        throw new Error('simulated rate-limit storage failure');
+      },
     });
 
     try {
@@ -362,9 +365,13 @@ describe('guard chain: fail-closed auth, durable rate limits, body caps', () => 
         windowSeconds: 60,
       });
       assert.equal(verdict.allowed, false);
-      if (!verdict.allowed) assert.equal(verdict.retryAfterSeconds, 60);
+      if (!verdict.allowed) {
+        assert.equal(verdict.unavailable, true);
+        assert.equal(verdict.retryAfterSeconds, 60);
+      }
+      assert.equal(attempts, 2, 'one retry is allowed for a transient unique-key race');
     } finally {
-      mock.restoreAll();
+      guard.__setRateLimitStoreForTests(null);
     }
   });
 
