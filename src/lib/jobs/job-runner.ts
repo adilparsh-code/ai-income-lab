@@ -233,12 +233,12 @@ function safeAgentResultSummary(result: {
 
 /** Map an AgentResult + opportunity halal status onto an explicit job status. */
 export function mapAgentOutcomeToStatus(
-  result: { success: boolean; fallbackUsed?: boolean; capabilityStatus?: string },
+  result: { success: boolean; fallbackUsed?: boolean; capabilityStatus?: string; error?: string },
   humanReviewRequired: boolean,
   opportunityBlocked: boolean,
 ): JobStatus {
-  if (opportunityBlocked) return 'BLOCKED';
-  if (humanReviewRequired) return 'HUMAN_REVIEW';
+  if (opportunityBlocked || result.error === 'HALAL_NOT_ALLOWED') return 'BLOCKED';
+  if (humanReviewRequired || result.error === 'HALAL_REVIEW_REQUIRED') return 'HUMAN_REVIEW';
   if (result.success && !result.fallbackUsed) return 'SUCCEEDED';
   if (result.success && result.fallbackUsed) return 'DEGRADED';
   if (result.fallbackUsed) return 'DEGRADED';
@@ -371,7 +371,13 @@ export async function runJob(
   // Every request is screened before dispatch, whether opportunity-linked or not. Include bounded,
   // allowlisted scalar and string-array inputs; never stringify arbitrary objects.
   {
-    const safety = screenAgentPayload(payload);
+    // The default agent executor forwards this action into AgentRegistry.
+    // Count it in this pre-dispatch budget so a payload accepted here cannot
+    // become over-budget only after crossing into the registry gate.
+    const safety = screenAgentPayload({
+      ...payload,
+      action: typeof payload.action === 'string' ? payload.action : `job:${String(jobType).toLowerCase()}`,
+    });
     if (safety.status === 'NOT_ALLOWED') {
       return finishRow(db, row, 'BLOCKED', null,
         'Blocked: payload contains prohibited content. No agent or AI provider was invoked.', null, row.retryCount);
