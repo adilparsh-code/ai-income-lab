@@ -81,6 +81,14 @@ No credential is ever printed, logged, or written by any script in `scripts/`.
 | `0003_phase9_growth` | Growth/business: `PortfolioItem`, `GrowthExperiment`, `GrowthDecision`, `LearningEntry`, `ResourceAllocation`. |
 | `0004_high1_handoff` | `OpportunityHandoff` (inbound handoff contract). |
 | `0005_agency_layer` | Agency layer: `AdminSession`, `AgentDefinition`, `AgentRun`, `AgentMessage`, `AgentHealth`, `AgentPermission`, `HumanReview`, `SupervisorEvaluation`, `AgencyControl`. |
+| `0006_agent_contract` | External agent integration contract: `AgentActionRecord` for idempotent, auditable requests. |
+| `0007_agent_control_center` | Runtime control state, immutable config versions and control actions: `AgentControlState`, `AgentConfigVersion`, `AgentControlAction`. |
+| `0008_client_foundation` | Client relationship foundation: `Prospect`, `Conversation`, `Message`. |
+| `0009_income_pipeline` | Governed commercial and service delivery workflow: `Offer`, `Proposal`, `ProposalVersion`, `ScopeItem`, `ScopeChangeRequest`, `ServiceEngagement`, `Milestone`, `Deliverable`, `ServiceIssue`. |
+| `0010_payment_evidence_and_economics` | Auditable payment and unit-economics records: `PaymentEvent`, `ManualPaymentVerification`, `EngagementCost`, `OutreachSend`. |
+| `0011_gap_remediation_routing_and_bounds` | Additive routing and bounds columns for the income pipeline; no new tables. |
+| `0012_product_factory_core` | Deterministic product generation and packaging: `ProductSpecification`, `ProductGeneration`, `ProductVersion`, `ProductPackage`. |
+| `0013_approval_grants_and_halal_reviews` | Single-use human approval grants and audited halal decisions: `ApprovalGrant`, `HalalReview`. |
 
 Every file is additive (`CREATE TABLE` / `CREATE INDEX` / `ALTER TABLE … ADD
 CONSTRAINT`). There is no `DROP`, `TRUNCATE`, `DELETE`, or data-mutating
@@ -91,7 +99,7 @@ run.
 
 ```bash
 npm run prisma:validate        # schema is valid Prisma 7
-npm run prisma:drift-check     # schema vs prisma/migrations/ (38 models, 0 drift) + destructive-SQL audit
+npm run prisma:drift-check     # schema vs prisma/migrations/ (64 models, 13 migrations, 0 drift on the verified CI head) + destructive-SQL audit
 npm run prisma:generate        # regenerate the PostgreSQL client
 npm run typecheck              # tsc --noEmit
 npm run test                   # hermetic SQLite suite
@@ -151,8 +159,8 @@ connection details in the deployment platform's secret store.
    ```
 
    Expected on a clean, up-to-date database: `Database schema is up to date!`
-   and all five migrations listed as applied. A pending `0005_agency_layer`
-   means the Agency layer has not been deployed yet.
+   and all thirteen migrations listed as applied. Any pending migration must be
+   reviewed against the intended deployment before proceeding.
 
 3. If (and only if) migrations are pending, apply them **forward only**:
 
