@@ -6,6 +6,7 @@ import { ProductAgent } from './product-agent';
 import { AnalyticsAgent } from './analytics-agent';
 import { BusinessManagerAgent } from './business-manager-agent';
 import { screenAgentRequest } from './halal-safety-text';
+import { evaluateHalalExecution } from '@/lib/halal-execution-gate';
 
 class AgentRegistry {
   private agents: Map<AgentType, BaseAgent> = new Map();
@@ -35,8 +36,60 @@ class AgentRegistry {
     return Array.from(this.agents.values()).find(agent => agent.id === id);
   }
 
+  private async evaluateLinkedOpportunityGate(request: AgentRequest): Promise<AgentResult | null> {
+    const input = request.input && typeof request.input === 'object' && !Array.isArray(request.input)
+      ? request.input
+      : {};
+    const topLevelId = typeof request.opportunityId === 'string' && request.opportunityId.trim()
+      ? request.opportunityId.trim()
+      : undefined;
+    const nestedId = typeof input.opportunityId === 'string' && input.opportunityId.trim()
+      ? input.opportunityId.trim()
+      : undefined;
+
+    if (topLevelId && nestedId && topLevelId !== nestedId) {
+      return {
+        success: false,
+        output: {},
+        reasoning: 'Conflicting linked opportunity identifiers; execution is held for human review.',
+        evidenceType: 'AI_INFERENCE',
+        error: 'HALAL_REVIEW_REQUIRED',
+        executionTime: 0,
+      };
+    }
+
+    const opportunityId = topLevelId ?? nestedId;
+    if (!opportunityId) return null;
+
+    // This is the final shared internal boundary. Never rely only on the HTTP
+    // route or Job Runner: callers may invoke AgentRegistry directly.
+    const verdict = await evaluateHalalExecution({
+      objective: request.action,
+      description: typeof input.description === 'string' ? input.description : '',
+      category: typeof input.marketCategory === 'string'
+        ? input.marketCategory
+        : typeof input.category === 'string' ? input.category : '',
+      businessModel: typeof input.businessModel === 'string' ? input.businessModel : '',
+      monetizationMethod: typeof input.monetizationPreference === 'string'
+        ? input.monetizationPreference
+        : typeof input.monetizationMethod === 'string' ? input.monetizationMethod : '',
+      opportunityId,
+    });
+
+    if (verdict.allowed) return null;
+    return {
+      success: false,
+      output: {},
+      reasoning: verdict.reasons.join('; ') || 'Linked opportunity requires human review.',
+      evidenceType: 'AI_INFERENCE',
+      error: verdict.status === 'NOT_ALLOWED' ? 'HALAL_NOT_ALLOWED' : 'HALAL_REVIEW_REQUIRED',
+      executionTime: 0,
+    };
+  }
+
   async executeAgent(request: AgentRequest): Promise<AgentResult> {
     // Final defence-in-depth gate: it must run before agent.execute/provider access.
+    // It screens bounded scalar/array input before consulting linked persistence.
     const safety = screenAgentRequest(request);
     if (safety.status !== 'HALAL') {
       return {
@@ -48,6 +101,9 @@ class AgentRegistry {
         executionTime: 0,
       };
     }
+
+    const linkedOpportunityGate = await this.evaluateLinkedOpportunityGate(request);
+    if (linkedOpportunityGate) return linkedOpportunityGate;
 
     const agent = this.getAgent(request.agentType);
     
