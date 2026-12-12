@@ -347,6 +347,34 @@ describe('guard chain: fail-closed auth, durable rate limits, body caps', () => 
     assert.equal(second.allowed, true);
   });
 
+  it('fails closed when the rate-limit counter remains unavailable', async () => {
+    const guard = await importGuard();
+    let attempts = 0;
+    guard.__setRateLimitStoreForTests({
+      upsert: async () => {
+        attempts += 1;
+        throw new Error('simulated rate-limit storage failure');
+      },
+    });
+
+    try {
+      const verdict = await guard.enforceRateLimit({
+        surface: 'test:storage-failure',
+        identity: 'ip-storage-failure',
+        max: 3,
+        windowSeconds: 60,
+      });
+      assert.equal(verdict.allowed, false);
+      if (!verdict.allowed) {
+        assert.equal(verdict.unavailable, true);
+        assert.equal(verdict.retryAfterSeconds, 60);
+      }
+      assert.equal(attempts, 2, 'one retry is allowed for a transient unique-key race');
+    } finally {
+      guard.__setRateLimitStoreForTests(null);
+    }
+  });
+
   it('rejects oversized request bodies with 413', async () => {
     const guard = await importGuard();
     const big = JSON.stringify({ data: 'x'.repeat(200_000) });
