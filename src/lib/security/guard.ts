@@ -177,6 +177,7 @@ export async function enforceRateLimit(options: RateLimitOptions): Promise<RateL
       };
     }
   }
+}
 
 // ---------------------------------------------------------------------------
 // 1. AUTH — operator credential gate (fail-closed)
