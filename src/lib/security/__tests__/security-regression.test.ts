@@ -654,7 +654,7 @@ describe('direct agent API linked opportunity safety gate', { concurrency: false
     const originalExecute = agentRegistry.executeAgent;
     let dispatches = 0;
     let queriedOpportunityId: string | undefined;
-    db.opportunity.findUnique = (async (args) => {
+    db.opportunity.findUnique = (async (args: { where: { id: string } }) => {
       queriedOpportunityId = args.where.id;
       return { halalStatus: 'NOT_ALLOWED' } as unknown;
     }) as unknown as typeof db.opportunity.findUnique;
@@ -686,7 +686,7 @@ describe('direct agent API linked opportunity safety gate', { concurrency: false
     const originalExecute = agentRegistry.executeAgent;
     let dispatches = 0;
     let queriedOpportunityId: string | undefined;
-    db.opportunity.findUnique = (async (args) => {
+    db.opportunity.findUnique = (async (args: { where: { id: string } }) => {
       queriedOpportunityId = args.where.id;
       return { halalStatus: 'REVIEW_REQUIRED' } as unknown;
     }) as unknown as typeof db.opportunity.findUnique;
@@ -717,7 +717,7 @@ describe('direct agent API linked opportunity safety gate', { concurrency: false
     const originalExecute = agentRegistry.executeAgent;
     let dispatches = 0;
     let queriedOpportunityId: string | undefined;
-    db.opportunity.findUnique = (async (args) => {
+    db.opportunity.findUnique = (async (args: { where: { id: string } }) => {
       queriedOpportunityId = args.where.id;
       return { halalStatus: 'REVIEW_REQUIRED' } as unknown;
     }) as unknown as typeof db.opportunity.findUnique;
@@ -749,7 +749,7 @@ describe('direct agent API linked opportunity safety gate', { concurrency: false
     const originalExecute = agentRegistry.executeAgent;
     let dispatches = 0;
     let queriedOpportunityId: string | undefined;
-    db.opportunity.findUnique = (async (args) => {
+    db.opportunity.findUnique = (async (args: { where: { id: string } }) => {
       queriedOpportunityId = args.where.id;
       return null;
     }) as unknown as typeof db.opportunity.findUnique;
@@ -776,7 +776,7 @@ describe('direct agent API linked opportunity safety gate', { concurrency: false
     const originalExecute = agentRegistry.executeAgent;
     let dispatches = 0;
     let queriedOpportunityId: string | undefined;
-    db.opportunity.findUnique = (async (args) => {
+    db.opportunity.findUnique = (async (args: { where: { id: string } }) => {
       queriedOpportunityId = args.where.id;
       throw new Error('database unavailable');
     }) as unknown as typeof db.opportunity.findUnique;
