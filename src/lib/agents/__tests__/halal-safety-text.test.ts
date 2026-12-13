@@ -46,6 +46,12 @@ describe('halal safety text extraction', () => {
     assert.equal(screenAgentPayload({ constraints: 'gambling casino' }).status, 'REVIEW_REQUIRED');
   });
 
+  it('fails closed for explicit null array fields and category aliases', () => {
+    assert.equal(screenAgentPayload({ constraints: null as never }).status, 'REVIEW_REQUIRED');
+    assert.equal(screenAgentPayload({ category: 'finance' }).status, 'REVIEW_REQUIRED');
+    assert.equal(screenAgentPayload({ category: 'investment' }).status, 'REVIEW_REQUIRED');
+  });
+
   it('fails closed when a value exceeds the per-value inspection budget', () => {
     assert.equal(screenAgentPayload({ constraints: ['x'.repeat(2_001)] }).status, 'REVIEW_REQUIRED');
   });
