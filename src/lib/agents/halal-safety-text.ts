@@ -2,7 +2,7 @@ import { screenForHalalCompliance } from '@/lib/halal-filter';
 import type { AgentRequest } from './types';
 
 const SCALAR_FIELDS = [
-  'action', 'objective', 'researchObjective', 'validationObjective',
+  'action', 'objective', 'researchObjective', 'validationObjective', 'category',
   'productObjective', 'analyticsObjective', 'analysisObjective', 'description',
   'title', 'targetAudience', 'customerProblem', 'problemSolved',
   'preferredPlatform', 'budgetConstraints', 'businessModel',
@@ -69,7 +69,7 @@ function collectScreeningText(input: Record<string, unknown>): CollectedScreenin
 
   for (const field of ARRAY_FIELDS) {
     const value = input[field];
-    if (value === undefined || value === null) continue;
+    if (value === undefined) continue;
     if (!Array.isArray(value)) {
       reviewRequired = true;
       continue;
