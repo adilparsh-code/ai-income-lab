@@ -80,6 +80,12 @@ describe('halal safety text extraction', () => {
     assert.equal(screenAgentPayload({ marketCategory: 'x'.repeat(2_001) }).status, 'REVIEW_REQUIRED');
   });
 
+  it('uses category as the category-filter fallback when marketCategory is absent', () => {
+    assert.equal(screenAgentPayload({ category: 'finance' }).status, 'REVIEW_REQUIRED');
+    assert.equal(screenAgentPayload({ category: 'investment' }).status, 'REVIEW_REQUIRED');
+    assert.equal(screenAgentPayload({ category: 'gambling' }).status, 'NOT_ALLOWED');
+  });
+
   it('preserves marketCategory as the category checked by the halal filter', () => {
     assert.equal(screenAgentPayload({ researchObjective: 'Find educational demand', marketCategory: 'finance' }).status, 'REVIEW_REQUIRED');
     assert.equal(screenAgentPayload({ researchObjective: 'Find educational demand', marketCategory: 'investment' }).status, 'REVIEW_REQUIRED');
