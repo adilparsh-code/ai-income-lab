@@ -37,7 +37,9 @@ function collectScreeningText(input: Record<string, unknown>): CollectedScreenin
   let total = 0;
   let valueCount = 0;
   let reviewRequired = false;
-  const categoryValue = typeof input.marketCategory === 'string' ? input.marketCategory.trim() : '';
+  const marketCategory = typeof input.marketCategory === 'string' ? input.marketCategory.trim() : '';
+  const categoryAlias = typeof input.category === 'string' ? input.category.trim() : '';
+  const categoryValue = marketCategory || categoryAlias;
 
   const append = (value: unknown) => {
     if (typeof value !== 'string') {
@@ -65,6 +67,7 @@ function collectScreeningText(input: Record<string, unknown>): CollectedScreenin
     const value = input[field];
     if (value === undefined || value === null) continue;
     append(value);
+    if (reviewRequired) break;
   }
 
   for (const field of ARRAY_FIELDS) {
@@ -74,8 +77,15 @@ function collectScreeningText(input: Record<string, unknown>): CollectedScreenin
       reviewRequired = true;
       continue;
     }
-    if (value.length > MAX_VALUES) reviewRequired = true;
-    for (const item of value) append(item);
+    if (value.length > MAX_VALUES) {
+      reviewRequired = true;
+      continue;
+    }
+    for (const item of value) {
+      append(item);
+      if (reviewRequired) break;
+    }
+    if (reviewRequired) break;
   }
 
   return { text: values.join(' '), category: categoryValue, reviewRequired };
