@@ -24,7 +24,7 @@
 import { randomUUID } from 'node:crypto';
 import { agentRegistry } from '@/lib/agents/agent-registry';
 import { runPipeline } from '@/lib/ruflo/orchestrator';
-import { screenForHalalCompliance } from '@/lib/halal-filter';
+import { screenAgentPayload } from '@/lib/agents/halal-safety-text';
 import { logger } from '@/lib/server-log';
 import {
   executeFactoryJob,
@@ -233,12 +233,12 @@ function safeAgentResultSummary(result: {
 
 /** Map an AgentResult + opportunity halal status onto an explicit job status. */
 export function mapAgentOutcomeToStatus(
-  result: { success: boolean; fallbackUsed?: boolean; capabilityStatus?: string },
+  result: { success: boolean; fallbackUsed?: boolean; capabilityStatus?: string; error?: string },
   humanReviewRequired: boolean,
   opportunityBlocked: boolean,
 ): JobStatus {
-  if (opportunityBlocked) return 'BLOCKED';
-  if (humanReviewRequired) return 'HUMAN_REVIEW';
+  if (opportunityBlocked || result.error === 'HALAL_NOT_ALLOWED') return 'BLOCKED';
+  if (humanReviewRequired || result.error === 'HALAL_REVIEW_REQUIRED') return 'HUMAN_REVIEW';
   if (result.success && !result.fallbackUsed) return 'SUCCEEDED';
   if (result.success && result.fallbackUsed) return 'DEGRADED';
   if (result.fallbackUsed) return 'DEGRADED';
@@ -365,6 +365,26 @@ export async function runJob(
     if (opportunity.halalStatus === 'REVIEW_REQUIRED') {
       return finishRow(db, row, 'HUMAN_REVIEW', null,
         'Paused: opportunity halalStatus is REVIEW_REQUIRED. A qualified human must review before any execution.', null, row.retryCount);
+    }
+  }
+
+  // Every request is screened before dispatch, whether opportunity-linked or not. Include bounded,
+  // allowlisted scalar and string-array inputs; never stringify arbitrary objects.
+  {
+    // The default agent executor forwards this action into AgentRegistry.
+    // Count it in this pre-dispatch budget so a payload accepted here cannot
+    // become over-budget only after crossing into the registry gate.
+    const safety = screenAgentPayload({
+      ...payload,
+      action: typeof payload.action === 'string' ? payload.action : `job:${String(jobType).toLowerCase()}`,
+    });
+    if (safety.status === 'NOT_ALLOWED') {
+      return finishRow(db, row, 'BLOCKED', null,
+        'Blocked: payload contains prohibited content. No agent or AI provider was invoked.', null, row.retryCount);
+    }
+    if (safety.status === 'REVIEW_REQUIRED') {
+      return finishRow(db, row, 'HUMAN_REVIEW', null,
+        'Paused: payload requires human halal review. No agent or AI provider was invoked.', null, row.retryCount);
     }
   }
 
@@ -726,28 +746,14 @@ async function executeSingleAgentJob(
   const executor = options.executeAgentJob ?? defaultAgentExecutor;
   const result = await executor(jobType, payload);
 
-  // Defense in depth: the runner screens free-text objectives too. A
-  // NOT_ALLOWED screen verdict upgrades the outcome to BLOCKED even if the
-  // agent's own gate somehow returned content (the agents already hard-block).
-  let humanReview = false;
-  let blocked = opportunity?.halalStatus === 'NOT_ALLOWED';
-  if (!blocked) {
-    const screen = screenForHalalCompliance(
-      firstString(payload, ['researchObjective', 'validationObjective', 'productObjective', 'analyticsObjective', 'objective']) ?? '',
-      firstString(payload, ['targetAudience', 'customerProblem']) ?? '',
-      opportunity?.category ?? 'Digital Products',
-      opportunity?.businessModel ?? 'Direct Sales',
-      firstString(payload, ['monetizationPreference']) ?? opportunity?.monetizationMethod ?? 'ONE_TIME_PURCHASE',
-    );
-    if (screen.status === 'NOT_ALLOWED') blocked = true;
-    else if (screen.status === 'REVIEW_REQUIRED') humanReview = true;
-  }
+  const humanReview = opportunity?.halalStatus === 'REVIEW_REQUIRED';
+  const blocked = opportunity?.halalStatus === 'NOT_ALLOWED';
 
-  const status = mapAgentOutcomeToStatus(result, humanReview, blocked);
   const summary = safeAgentResultSummary(result);
   const executionMode: JobExecutionMode = result.capabilityStatus === 'LIVE' ? 'LIVE' : 'MOCKED';
   const resultRef = summary.agentLogId ? { agentLogId: summary.agentLogId } : null;
 
+  const status = mapAgentOutcomeToStatus(result, humanReview, blocked);
   return finishRow(db, row, status, summary, result.error ?? null, resultRef, row.retryCount, executionMode);
 }
 
