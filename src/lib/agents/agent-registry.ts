@@ -8,6 +8,12 @@ import { BusinessManagerAgent } from './business-manager-agent';
 import { screenAgentRequest } from './halal-safety-text';
 import { evaluateHalalExecution } from '@/lib/halal-execution-gate';
 
+function nonBlankString(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
 class AgentRegistry {
   private agents: Map<AgentType, BaseAgent> = new Map();
 
@@ -63,14 +69,11 @@ class AgentRegistry {
 
     const verdict = await evaluateHalalExecution({
       objective: request.action,
-      description: typeof input.description === 'string' ? input.description : undefined,
-      category: typeof input.marketCategory === 'string'
-        ? input.marketCategory
-        : typeof input.category === 'string' ? input.category : undefined,
-      businessModel: typeof input.businessModel === 'string' ? input.businessModel : undefined,
-      monetizationMethod: typeof input.monetizationPreference === 'string'
-        ? input.monetizationPreference
-        : typeof input.monetizationMethod === 'string' ? input.monetizationMethod : undefined,
+      description: nonBlankString(input.description),
+      category: nonBlankString(input.marketCategory) ?? nonBlankString(input.category),
+      businessModel: nonBlankString(input.businessModel),
+      monetizationMethod: nonBlankString(input.monetizationPreference)
+        ?? nonBlankString(input.monetizationMethod),
       opportunityId,
     });
 
