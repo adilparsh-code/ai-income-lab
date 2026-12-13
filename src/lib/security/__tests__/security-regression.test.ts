@@ -654,7 +654,10 @@ describe('direct agent API linked opportunity safety gate', { concurrency: false
     const originalExecute = agentRegistry.executeAgent;
     let dispatches = 0;
     let lookedUpId: string | undefined;
-    db.opportunity.findUnique = (async (args) => { lookedUpId = args.where.id; return ({ halalStatus: 'NOT_ALLOWED' } as unknown); }) as unknown as typeof db.opportunity.findUnique;
+    db.opportunity.findUnique = (async (args: Parameters<typeof db.opportunity.findUnique>[0]) => {
+      lookedUpId = args.where.id;
+      return { halalStatus: 'NOT_ALLOWED' } as unknown;
+    }) as typeof db.opportunity.findUnique;
     agentRegistry.executeAgent = (async () => {
       dispatches += 1;
       throw new Error('must not dispatch');
@@ -682,8 +685,11 @@ describe('direct agent API linked opportunity safety gate', { concurrency: false
     const original = db.opportunity.findUnique;
     const originalExecute = agentRegistry.executeAgent;
     let lookedUpId: string | undefined;
-    db.opportunity.findUnique = (async (args) => { lookedUpId = args.where.id; return ({ halalStatus: 'REVIEW_REQUIRED' } as unknown); }) as unknown as typeof db.opportunity.findUnique;
-    db.opportunity.findUnique = (async () => ({ halalStatus: 'REVIEW_REQUIRED' } as unknown)) as unknown as typeof db.opportunity.findUnique;
+    let dispatches = 0;
+    db.opportunity.findUnique = (async (args: Parameters<typeof db.opportunity.findUnique>[0]) => {
+      lookedUpId = args.where.id;
+      return { halalStatus: 'REVIEW_REQUIRED' } as unknown;
+    }) as typeof db.opportunity.findUnique;
     agentRegistry.executeAgent = (async () => {
       dispatches += 1;
       throw new Error('must not dispatch');
@@ -711,7 +717,10 @@ describe('direct agent API linked opportunity safety gate', { concurrency: false
     const originalExecute = agentRegistry.executeAgent;
     let dispatches = 0;
     let lookedUpId: string | undefined;
-    db.opportunity.findUnique = (async (args) => { lookedUpId = args.where.id; return ({ halalStatus: 'REVIEW_REQUIRED' } as unknown); }) as unknown as typeof db.opportunity.findUnique;
+    db.opportunity.findUnique = (async (args: Parameters<typeof db.opportunity.findUnique>[0]) => {
+      lookedUpId = args.where.id;
+      return { halalStatus: 'REVIEW_REQUIRED' } as unknown;
+    }) as typeof db.opportunity.findUnique;
     agentRegistry.executeAgent = (async () => {
       dispatches += 1;
       throw new Error('must not dispatch');
@@ -739,8 +748,11 @@ describe('direct agent API linked opportunity safety gate', { concurrency: false
     const original = db.opportunity.findUnique;
     const originalExecute = agentRegistry.executeAgent;
     let lookedUpId: string | undefined;
-    db.opportunity.findUnique = (async (args) => { lookedUpId = args.where.id; return null; }) as unknown as typeof db.opportunity.findUnique;
-    db.opportunity.findUnique = (async () => null) as unknown as typeof db.opportunity.findUnique;
+    let dispatches = 0;
+    db.opportunity.findUnique = (async (args: Parameters<typeof db.opportunity.findUnique>[0]) => {
+      lookedUpId = args.where.id;
+      return null;
+    }) as typeof db.opportunity.findUnique;
     agentRegistry.executeAgent = (async () => { dispatches += 1; throw new Error('must not dispatch'); }) as typeof agentRegistry.executeAgent;
     try {
       const { POST } = await import('@/app/api/agents/execute/route');
@@ -763,8 +775,11 @@ describe('direct agent API linked opportunity safety gate', { concurrency: false
     const original = db.opportunity.findUnique;
     const originalExecute = agentRegistry.executeAgent;
     let lookedUpId: string | undefined;
-    db.opportunity.findUnique = (async (args) => { lookedUpId = args.where.id; throw new Error('database unavailable'); }) as unknown as typeof db.opportunity.findUnique;
-    db.opportunity.findUnique = (async () => { throw new Error('database unavailable'); }) as unknown as typeof db.opportunity.findUnique;
+    let dispatches = 0;
+    db.opportunity.findUnique = (async (args: Parameters<typeof db.opportunity.findUnique>[0]) => {
+      lookedUpId = args.where.id;
+      throw new Error('database unavailable');
+    }) as typeof db.opportunity.findUnique;
     agentRegistry.executeAgent = (async () => { dispatches += 1; throw new Error('must not dispatch'); }) as typeof agentRegistry.executeAgent;
     try {
       const { POST } = await import('@/app/api/agents/execute/route');
