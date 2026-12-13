@@ -63,14 +63,14 @@ class AgentRegistry {
 
     const verdict = await evaluateHalalExecution({
       objective: request.action,
-      description: typeof input.description === 'string' ? input.description : '',
+      description: typeof input.description === 'string' ? input.description : undefined,
       category: typeof input.marketCategory === 'string'
         ? input.marketCategory
-        : typeof input.category === 'string' ? input.category : '',
-      businessModel: typeof input.businessModel === 'string' ? input.businessModel : '',
+        : typeof input.category === 'string' ? input.category : undefined,
+      businessModel: typeof input.businessModel === 'string' ? input.businessModel : undefined,
       monetizationMethod: typeof input.monetizationPreference === 'string'
         ? input.monetizationPreference
-        : typeof input.monetizationMethod === 'string' ? input.monetizationMethod : '',
+        : typeof input.monetizationMethod === 'string' ? input.monetizationMethod : undefined,
       opportunityId,
     });
 
