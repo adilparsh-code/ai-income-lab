@@ -66,6 +66,48 @@ describe('AgentRegistry final halal gate', () => {
     }
   });
 
+
+  it('holds a HALAL linked record when persisted fields require review and overrides are omitted', async () => {
+    const agent = agentRegistry.getAgent('research');
+    assert.ok(agent);
+    const originalExecute = agent.execute;
+    const { db } = await import('@/lib/db');
+    const originalLookup = db.opportunity.findUnique;
+    let calls = 0;
+    (db.opportunity as unknown as { findUnique: typeof db.opportunity.findUnique }).findUnique = (async () => ({
+      id: 'opp-persisted-review',
+      title: 'Interest-based financing platform',
+      problemSolved: 'Financing services',
+      category: 'finance',
+      businessModel: 'interest-based lending',
+      monetizationMethod: 'interest',
+      halalStatus: 'HALAL',
+    })) as unknown as typeof db.opportunity.findUnique;
+    agent.execute = async (): Promise<AgentResult> => {
+      calls += 1;
+      throw new Error('persisted review-required fields must prevent dispatch');
+    };
+    try {
+      for (const input of [
+        { researchObjective: 'Research an educational planner' },
+        { researchObjective: 'Research an educational planner', marketCategory: '   ', businessModel: '', monetizationPreference: ' ' },
+      ]) {
+        const result = await agentRegistry.executeAgent({
+          agentType: 'research',
+          action: 'run research',
+          opportunityId: 'opp-persisted-review',
+          input,
+        });
+        assert.equal(result.success, false);
+        assert.equal(result.error, 'HALAL_REVIEW_REQUIRED');
+      }
+      assert.equal(calls, 0);
+    } finally {
+      agent.execute = originalExecute;
+      db.opportunity.findUnique = originalLookup;
+    }
+  });
+
   it('permits clean input to reach the agent boundary', async () => {
     const agent = agentRegistry.getAgent('research');
     assert.ok(agent);
