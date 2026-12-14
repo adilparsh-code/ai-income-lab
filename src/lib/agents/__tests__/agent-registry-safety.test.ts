@@ -116,6 +116,37 @@ describe('AgentRegistry final halal gate', () => {
     }
   });
 
+  it('restores the opportunity lookup mock even when the linked gate throws', async () => {
+    const agent = agentRegistry.getAgent('research');
+    assert.ok(agent);
+    const originalExecute = agent.execute;
+    let calls = 0;
+    agent.execute = async (): Promise<AgentResult> => {
+      calls += 1;
+      return { success: true, output: {}, reasoning: 'must not dispatch', evidenceType: 'AI_INFERENCE', executionTime: 0 };
+    };
+    const { db } = await import('@/lib/db');
+    const originalFindUnique = db.opportunity.findUnique;
+    db.opportunity.findUnique = (async () => {
+      throw new Error('simulated database failure');
+    }) as unknown as typeof db.opportunity.findUnique;
+
+    try {
+      const result = await agentRegistry.executeAgent({
+        agentType: 'research',
+        action: 'Research educational demand',
+        opportunityId: 'test-opportunity-error',
+        input: { researchObjective: 'Research educational demand' },
+      });
+      assert.equal(calls, 0);
+      assert.equal(result.success, false);
+      assert.equal(result.error, 'HALAL_REVIEW_REQUIRED');
+    } finally {
+      db.opportunity.findUnique = originalFindUnique;
+      agent.execute = originalExecute;
+    }
+  });
+
   it('permits clean input to reach the agent boundary', async () => {
     const agent = agentRegistry.getAgent('research');
     assert.ok(agent);
