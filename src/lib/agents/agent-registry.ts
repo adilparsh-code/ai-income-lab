@@ -63,6 +63,9 @@ class AgentRegistry {
 
     // This is the final shared internal boundary. Never rely only on the HTTP
     // route or Job Runner: callers may invoke AgentRegistry directly.
+    // The shared final gate must consider every allowlisted payload field as well
+    // as the linked record. Otherwise a clean stored opportunity could mask
+    // prohibited text in request arrays/scalars on direct registry callers.
     const verdict = await evaluateHalalExecution({
       objective: request.action,
       description: typeof input.description === 'string' ? input.description : '',
@@ -73,6 +76,12 @@ class AgentRegistry {
       monetizationMethod: typeof input.monetizationPreference === 'string'
         ? input.monetizationPreference
         : typeof input.monetizationMethod === 'string' ? input.monetizationMethod : '',
+      extraText: Object.entries(input)
+        .filter(([key]) => key !== 'opportunityId')
+        .flatMap(([, value]) => typeof value === 'string'
+          ? [value]
+          : Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [])
+        .join(' '),
       opportunityId,
     });
 
