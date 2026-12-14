@@ -211,6 +211,40 @@ describe('AgentRegistry final halal gate', () => {
     }
   });
 
+  it('blocks prohibited linked-request array text before internal agent dispatch', async () => {
+    const { db } = await import('@/lib/db');
+    const agent = agentRegistry.getAgent('research');
+    assert.ok(agent);
+    const originalLookup = db.opportunity.findUnique;
+    const originalExecute = agent.execute;
+    let calls = 0;
+    db.opportunity.findUnique = (async () => ({
+      ...linkedOpportunity,
+      halalStatus: 'HALAL',
+    })) as unknown as typeof db.opportunity.findUnique;
+    agent.execute = async (): Promise<AgentResult> => {
+      calls += 1;
+      throw new Error('linked prohibited payload must not dispatch');
+    };
+    try {
+      const result = await agentRegistry.executeAgent({
+        agentType: 'research',
+        action: 'run research',
+        opportunityId: 'opp-linked',
+        input: {
+          researchObjective: 'Research educational planner demand',
+          constraints: ['gambling casino platform'],
+        },
+      });
+      assert.equal(calls, 0);
+      assert.equal(result.success, false);
+      assert.equal(result.error, 'HALAL_NOT_ALLOWED');
+    } finally {
+      db.opportunity.findUnique = originalLookup;
+      agent.execute = originalExecute;
+    }
+  });
+
   it('allows a persisted HALAL opportunity to reach internal agent dispatch', async () => {
     const { db } = await import('@/lib/db');
     const agent = agentRegistry.getAgent('research');
