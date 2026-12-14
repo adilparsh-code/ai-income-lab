@@ -66,6 +66,56 @@ describe('AgentRegistry final halal gate', () => {
     }
   });
 
+  it('uses persisted opportunity safety fields when linked overrides are blank or omitted', async () => {
+    const agent = agentRegistry.getAgent('research');
+    assert.ok(agent);
+    const originalExecute = agent.execute;
+    let calls = 0;
+    agent.execute = async (): Promise<AgentResult> => {
+      calls += 1;
+      return {
+        success: true,
+        output: {},
+        reasoning: 'must not dispatch for persisted review-required category',
+        evidenceType: 'AI_INFERENCE',
+        executionTime: 0,
+      };
+    };
+
+    const originalFetch = await import('@/lib/db');
+    const db = originalFetch.db;
+    const originalFindUnique = db.opportunity.findUnique;
+    db.opportunity.findUnique = (async (args: Parameters<typeof db.opportunity.findUnique>[0]) => ({
+      id: args?.where?.id ?? 'test-opportunity',
+      title: 'Education research opportunity',
+      problemSolved: 'Research educational demand',
+      category: 'finance',
+      businessModel: 'Direct Sales',
+      monetizationMethod: 'ONE_TIME_PURCHASE',
+      halalStatus: 'HALAL',
+    })) as unknown as typeof db.opportunity.findUnique;
+
+    try {
+      const result = await agentRegistry.executeAgent({
+        agentType: 'research',
+        action: 'Research educational demand',
+        opportunityId: 'test-opportunity',
+        input: {
+          researchObjective: 'Research educational demand',
+          marketCategory: '   ',
+          businessModel: '',
+          monetizationPreference: ' ',
+        },
+      });
+      assert.equal(calls, 0);
+      assert.equal(result.success, false);
+      assert.equal(result.error, 'HALAL_REVIEW_REQUIRED');
+    } finally {
+      db.opportunity.findUnique = originalFindUnique;
+      agent.execute = originalExecute;
+    }
+  });
+
   it('permits clean input to reach the agent boundary', async () => {
     const agent = agentRegistry.getAgent('research');
     assert.ok(agent);
