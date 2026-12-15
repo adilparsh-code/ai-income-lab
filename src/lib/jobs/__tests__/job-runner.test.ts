@@ -230,6 +230,41 @@ describe('halal gating (Phase 4.5.2)', () => {
     assert.equal(agentCalled, false);
   });
 
+  it('holds linked factory jobs when the persisted verdict is unknown or stored fields require review', async () => {
+    let factoryCalled = false;
+    const unknown = fakeDb({
+      opportunity: {
+        id: 'opp-unknown', title: 'Education planner', problemSolved: 'Planner',
+        targetAudience: 'Students', category: 'education', businessModel: 'Direct Sales',
+        monetizationMethod: 'ONE_TIME_PURCHASE', halalStatus: 'PENDING_REVIEW',
+      },
+    });
+    const unknownOutcome = await runJob('PRODUCT_DEPLOY', {
+      productId: 'product-1', opportunityId: 'opp-unknown', humanApprovalToken: 'approved',
+    }, 'factory-unknown', {
+      db: unknown.db,
+      executeFactoryJob: async () => { factoryCalled = true; throw new Error('factory must not run'); },
+    });
+    assert.equal(unknownOutcome.status, 'HUMAN_REVIEW');
+    assert.equal(factoryCalled, false);
+
+    const risky = fakeDb({
+      opportunity: {
+        id: 'opp-risky', title: 'Education planner', problemSolved: 'Planner',
+        targetAudience: 'Students', category: 'finance', businessModel: 'Direct Sales',
+        monetizationMethod: 'ONE_TIME_PURCHASE', halalStatus: 'HALAL',
+      },
+    });
+    const riskyOutcome = await runJob('PRODUCT_DEPLOY', {
+      productId: 'product-2', opportunityId: 'opp-risky', humanApprovalToken: 'approved',
+    }, 'factory-risky', {
+      db: risky.db,
+      executeFactoryJob: async () => { factoryCalled = true; throw new Error('factory must not run'); },
+    });
+    assert.equal(riskyOutcome.status, 'HUMAN_REVIEW');
+    assert.equal(factoryCalled, false);
+  });
+
   it('upgrades to BLOCKED when the payload itself screens as NOT_ALLOWED (no opportunity)', async () => {
     const { db } = fakeDb();
     const outcome = await runJob('RESEARCH', { researchObjective: 'Launch a gambling and betting affiliate site' }, 'c7',
