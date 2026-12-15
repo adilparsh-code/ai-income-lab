@@ -334,7 +334,7 @@ export async function runPipeline(request: PipelineRequest): Promise<PipelineRun
     // FAILED (not PARTIAL), and any step output demanding human review
     // promotes the run to HUMAN_REVIEW.
     const aggregated = aggregateRunStatus(summaries, {
-      blocked: status === 'BLOCKED',
+      blocked: status === 'BLOCKED' || summaries.some((s) => s.output?.blocked === true),
       humanReviewRequired:
         humanReviewRequired || summaries.some((s) => s.output?.humanReviewRequired === true),
     });
