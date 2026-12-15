@@ -114,6 +114,12 @@ export async function POST(request: Request) {
     if (!result.success && result.error === 'Agent not found') {
       return NextResponse.json(result, { status: 404 });
     }
+    if (!result.success && result.error === 'HALAL_NOT_ALLOWED') {
+      return NextResponse.json({ ...result, status: 'BLOCKED' }, { status: 403 });
+    }
+    if (!result.success && result.error === 'HALAL_REVIEW_REQUIRED') {
+      return NextResponse.json({ ...result, status: 'HUMAN_REVIEW' }, { status: 409 });
+    }
 
     return NextResponse.json(result);
   } catch (error) {
