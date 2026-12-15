@@ -116,6 +116,51 @@ describe('AgentRegistry final halal gate', () => {
     }
   });
 
+
+  it('does not allow benign caller overrides to hide risky persisted opportunity fields', async () => {
+    const agent = agentRegistry.getAgent('research');
+    assert.ok(agent);
+    const originalExecute = agent.execute;
+    let calls = 0;
+    agent.execute = async (): Promise<AgentResult> => {
+      calls += 1;
+      return { success: true, output: {}, reasoning: 'must not dispatch', evidenceType: 'AI_INFERENCE', executionTime: 0 };
+    };
+
+    const { db } = await import('@/lib/db');
+    const originalFindUnique = db.opportunity.findUnique;
+    db.opportunity.findUnique = (async (args: Parameters<typeof db.opportunity.findUnique>[0]) => ({
+      id: args?.where?.id ?? 'test-opportunity',
+      title: 'Education opportunity',
+      problemSolved: 'Research educational demand',
+      category: 'finance',
+      businessModel: 'interest-based lending',
+      monetizationMethod: 'interest',
+      halalStatus: 'HALAL',
+    })) as unknown as typeof db.opportunity.findUnique;
+
+    try {
+      const result = await agentRegistry.executeAgent({
+        agentType: 'research',
+        action: 'Research educational demand',
+        opportunityId: 'test-opportunity-benign-override',
+        input: {
+          researchObjective: 'Research educational demand',
+          marketCategory: 'education',
+          category: 'education',
+          businessModel: 'Direct Sales',
+          monetizationPreference: 'ONE_TIME_PURCHASE',
+        },
+      });
+      assert.equal(calls, 0);
+      assert.equal(result.success, false);
+      assert.equal(result.error, 'HALAL_REVIEW_REQUIRED');
+    } finally {
+      db.opportunity.findUnique = originalFindUnique;
+      agent.execute = originalExecute;
+    }
+  });
+
   it('restores the opportunity lookup mock even when the linked gate throws', async () => {
     const agent = agentRegistry.getAgent('research');
     assert.ok(agent);
