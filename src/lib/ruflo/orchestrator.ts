@@ -250,7 +250,11 @@ async function runAgentStep(
     capabilityStatus: result.capabilityStatus,
     fallbackUsed: result.fallbackUsed ?? false,
     durationMs: result.executionTime,
-    output: isRecord(result.output) ? result.output : undefined,
+    output: {
+      ...(isRecord(result.output) ? result.output : {}),
+      ...(result.error === 'HALAL_REVIEW_REQUIRED' ? { humanReviewRequired: true } : {}),
+      ...(result.error === 'HALAL_NOT_ALLOWED' ? { blocked: true } : {}),
+    },
     aiUsage: result.aiUsage ?? null,
   };
   return { stage, agentType: request.agentType, executed: true, success: result.success, note, agentResult: result, summary, durationMs: Date.now() - started };
@@ -318,7 +322,7 @@ export async function runPipeline(request: PipelineRequest): Promise<PipelineRun
     const { status, opportunityId, objective, reasoning, humanReviewRequired } = args;
     const summaries = steps.map((s) => s.summary);
     const flags = {
-      blocked: status === 'BLOCKED',
+      blocked: status === 'BLOCKED' || summaries.some((s) => s.output?.blocked === true),
       humanReviewRequired:
         humanReviewRequired ||
         summaries.some((s) => s.output?.humanReviewRequired === true),
