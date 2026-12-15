@@ -117,7 +117,7 @@ describe('AgentRegistry final halal gate', () => {
   });
 
 
-  it('does not allow benign caller overrides to hide risky persisted opportunity fields', async () => {
+  it('does not allow benign caller overrides to hide individual persisted opportunity risks', async () => {
     const agent = agentRegistry.getAgent('research');
     assert.ok(agent);
     const originalExecute = agent.execute;
@@ -129,32 +129,46 @@ describe('AgentRegistry final halal gate', () => {
 
     const { db } = await import('@/lib/db');
     const originalFindUnique = db.opportunity.findUnique;
+    let persistedRisk: { targetAudience?: string; businessModel: string; monetizationMethod: string } = {
+      businessModel: 'Direct Sales',
+      monetizationMethod: 'ONE_TIME_PURCHASE',
+    };
     db.opportunity.findUnique = (async (args: Parameters<typeof db.opportunity.findUnique>[0]) => ({
       id: args?.where?.id ?? 'test-opportunity',
       title: 'Education opportunity',
       problemSolved: 'Research educational demand',
-      category: 'finance',
-      businessModel: 'interest-based lending',
-      monetizationMethod: 'interest',
+      targetAudience: persistedRisk.targetAudience ?? 'Students',
+      category: 'education',
+      businessModel: persistedRisk.businessModel,
+      monetizationMethod: persistedRisk.monetizationMethod,
       halalStatus: 'HALAL',
     })) as unknown as typeof db.opportunity.findUnique;
 
     try {
-      const result = await agentRegistry.executeAgent({
-        agentType: 'research',
-        action: 'Research educational demand',
-        opportunityId: 'test-opportunity-benign-override',
-        input: {
-          researchObjective: 'Research educational demand',
-          marketCategory: 'education',
-          category: 'education',
-          businessModel: 'Direct Sales',
-          monetizationPreference: 'ONE_TIME_PURCHASE',
-        },
-      });
-      assert.equal(calls, 0);
-      assert.equal(result.success, false);
-      assert.equal(result.error, 'HALAL_REVIEW_REQUIRED');
+      const cases = [
+        { targetAudience: undefined, businessModel: 'interest-based lending', monetizationMethod: 'ONE_TIME_PURCHASE' },
+        { targetAudience: undefined, businessModel: 'Direct Sales', monetizationMethod: 'interest-based lending' },
+        { targetAudience: 'adult entertainment consumers', businessModel: 'Direct Sales', monetizationMethod: 'ONE_TIME_PURCHASE' },
+      ];
+      for (const risk of cases) {
+        persistedRisk = risk;
+        const result = await agentRegistry.executeAgent({
+          agentType: 'research',
+          action: 'Research educational demand',
+          opportunityId: 'test-opportunity-benign-override',
+          input: {
+            researchObjective: 'Research educational demand',
+            marketCategory: 'education',
+            category: 'education',
+            targetAudience: 'students',
+            businessModel: 'Direct Sales',
+            monetizationPreference: 'ONE_TIME_PURCHASE',
+          },
+        });
+        assert.equal(calls, 0);
+        assert.equal(result.success, false);
+        assert.equal(result.error, 'HALAL_REVIEW_REQUIRED');
+      }
     } finally {
       db.opportunity.findUnique = originalFindUnique;
       agent.execute = originalExecute;
