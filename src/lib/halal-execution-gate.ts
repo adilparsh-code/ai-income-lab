@@ -90,21 +90,50 @@ export async function evaluateHalalExecution(
     }
   }
 
-  const result = screenForHalalCompliance(
-    input.objective,
-    [input.description, opportunity?.problemSolved, opportunity?.title].filter(Boolean).join(' '),
-    input.category ?? opportunity?.category ?? '',
-    input.businessModel ?? opportunity?.businessModel ?? '',
-    input.monetizationMethod ?? opportunity?.monetizationMethod ?? '',
-    input.extraText ?? '',
-  );
-  reasons.push(...result.reasons);
+  // Screen persisted opportunity fields independently from caller overrides.
+  // Overrides may add context, but must never erase risk already stored on the linked record.
+  const screeningInputs = opportunity
+    ? [
+        {
+          description: [input.description, opportunity.problemSolved, opportunity.title].filter(Boolean).join(' '),
+          category: opportunity.category,
+          businessModel: opportunity.businessModel,
+          monetizationMethod: opportunity.monetizationMethod,
+          extraText: input.extraText,
+        },
+        {
+          description: input.description ?? '',
+          category: input.category ?? '',
+          businessModel: input.businessModel ?? '',
+          monetizationMethod: input.monetizationMethod ?? '',
+          extraText: input.extraText ?? '',
+        },
+      ]
+    : [{
+        description: input.description ?? '',
+        category: input.category ?? '',
+        businessModel: input.businessModel ?? '',
+        monetizationMethod: input.monetizationMethod ?? '',
+        extraText: input.extraText ?? '',
+      }];
 
-  if (result.status === 'NOT_ALLOWED') {
-    return { allowed: false, status: 'NOT_ALLOWED', reasons };
-  }
-  if (result.status === 'REVIEW_REQUIRED') {
-    return { allowed: false, status: 'REVIEW_REQUIRED', reasons };
+  for (const screeningInput of screeningInputs) {
+    const result = screenForHalalCompliance(
+      input.objective,
+      screeningInput.description,
+      screeningInput.category,
+      screeningInput.businessModel,
+      screeningInput.monetizationMethod,
+      screeningInput.extraText ?? '',
+    );
+    reasons.push(...result.reasons);
+
+    if (result.status === 'NOT_ALLOWED') {
+      return { allowed: false, status: 'NOT_ALLOWED', reasons };
+    }
+    if (result.status === 'REVIEW_REQUIRED') {
+      return { allowed: false, status: 'REVIEW_REQUIRED', reasons };
+    }
   }
   return { allowed: true, status: 'HALAL', reasons };
 }
