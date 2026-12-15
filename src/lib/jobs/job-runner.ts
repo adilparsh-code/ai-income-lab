@@ -25,6 +25,7 @@ import { randomUUID } from 'node:crypto';
 import { agentRegistry } from '@/lib/agents/agent-registry';
 import { runPipeline } from '@/lib/ruflo/orchestrator';
 import { screenAgentPayload } from '@/lib/agents/halal-safety-text';
+import { evaluateHalalExecution } from '@/lib/halal-execution-gate';
 import { logger } from '@/lib/server-log';
 import {
   executeFactoryJob,
@@ -68,6 +69,7 @@ export interface JobOpportunityRow {
   id: string;
   title: string;
   problemSolved: string;
+  targetAudience?: string;
   category: string;
   businessModel: string;
   monetizationMethod: string;
@@ -365,6 +367,27 @@ export async function runJob(
     if (opportunity.halalStatus === 'REVIEW_REQUIRED') {
       return finishRow(db, row, 'HUMAN_REVIEW', null,
         'Paused: opportunity halalStatus is REVIEW_REQUIRED. A qualified human must review before any execution.', null, row.retryCount);
+    }
+    if (opportunity.halalStatus !== 'HALAL') {
+      return finishRow(db, row, 'HUMAN_REVIEW', null,
+        'Paused: linked opportunity has no explicit HALAL verdict. No factory, agent, or AI provider was invoked.', null, row.retryCount);
+    }
+
+    // Enforce persisted opportunity screening for factory jobs too; those jobs do not pass through AgentRegistry.
+    const linkedDecision = await evaluateHalalExecution({
+      objective: 'job:' + jobType.toLowerCase(),
+      description: typeof payload.description === 'string' ? payload.description : '',
+      category: typeof payload.category === 'string' ? payload.category : '',
+      businessModel: typeof payload.businessModel === 'string' ? payload.businessModel : '',
+      monetizationMethod: typeof payload.monetizationMethod === 'string' ? payload.monetizationMethod : '',
+      opportunityId,
+      lookupOpportunity: async () => opportunity,
+    });
+    if (!linkedDecision.allowed) {
+      const status = linkedDecision.status === 'NOT_ALLOWED' ? 'BLOCKED' : 'HUMAN_REVIEW';
+      return finishRow(db, row, status, null,
+        'Paused by linked opportunity compliance gate: ' + linkedDecision.reasons.join('; ') + ' No factory, agent, or AI provider was invoked.',
+        null, row.retryCount);
     }
   }
 
