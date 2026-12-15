@@ -21,6 +21,7 @@ export interface OpportunitySafetyRecord {
   id: string;
   title: string;
   problemSolved: string;
+  targetAudience?: string;
   category: string;
   businessModel: string;
   monetizationMethod: string;
@@ -47,6 +48,7 @@ export async function evaluateHalalExecution(
               id: true,
               title: true,
               problemSolved: true,
+              targetAudience: true,
               category: true,
               businessModel: true,
               monetizationMethod: true,
@@ -95,7 +97,7 @@ export async function evaluateHalalExecution(
   const screeningInputs = opportunity
     ? [
         {
-          description: [input.description, opportunity.problemSolved, opportunity.title].filter(Boolean).join(' '),
+          description: [input.description, opportunity.problemSolved, opportunity.targetAudience, opportunity.title].filter(Boolean).join(' '),
           category: opportunity.category,
           businessModel: opportunity.businessModel,
           monetizationMethod: opportunity.monetizationMethod,
