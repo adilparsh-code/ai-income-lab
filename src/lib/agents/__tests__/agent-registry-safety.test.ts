@@ -211,32 +211,43 @@ describe('AgentRegistry final halal gate', () => {
     }
   });
 
-  it('blocks prohibited linked-request array text before internal agent dispatch', async () => {
+  it('screens linked request text again at the persisted opportunity gate', async () => {
     const { db } = await import('@/lib/db');
     const agent = agentRegistry.getAgent('research');
     assert.ok(agent);
     const originalLookup = db.opportunity.findUnique;
     const originalExecute = agent.execute;
+    let lookups = 0;
     let calls = 0;
-    db.opportunity.findUnique = (async () => ({
-      ...linkedOpportunity,
-      halalStatus: 'HALAL',
-    })) as unknown as typeof db.opportunity.findUnique;
+    db.opportunity.findUnique = (async () => {
+      lookups += 1;
+      return {
+        ...linkedOpportunity,
+        halalStatus: 'HALAL',
+        businessModel: 'Direct Sales',
+        monetizationMethod: 'ONE_TIME_PURCHASE',
+      };
+    }) as unknown as typeof db.opportunity.findUnique;
     agent.execute = async (): Promise<AgentResult> => {
       calls += 1;
       throw new Error('linked prohibited payload must not dispatch');
     };
     try {
+      // Keep the initial AgentRegistry text screen clean; the linked shared
+      // gate must independently inspect this additional request field.
       const result = await agentRegistry.executeAgent({
         agentType: 'research',
         action: 'run research',
         opportunityId: 'opp-linked',
         input: {
           researchObjective: 'Research educational planner demand',
-          constraints: ['gambling casino platform'],
+          businessModel: 'Direct Sales',
+          monetizationMethod: 'ONE_TIME_PURCHASE',
+          extraResearchContext: 'gambling casino platform',
         },
       });
-      assert.equal(calls, 0);
+      assert.equal(lookups, 1, 'persisted linked-opportunity lookup must be reached');
+      assert.equal(calls, 0, 'linked gate must block before agent/provider dispatch');
       assert.equal(result.success, false);
       assert.equal(result.error, 'HALAL_NOT_ALLOWED');
     } finally {
