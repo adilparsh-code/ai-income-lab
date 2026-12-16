@@ -129,6 +129,16 @@ export interface JobDb {
   opportunity: {
     findUnique(args: { where: { id: string } }): Promise<JobOpportunityRow | null>;
   };
+  /** Product lookup used to resolve its persisted opportunity before factory dispatch. */
+  product?: {
+    findUnique(args: {
+      where: { id: string };
+      include: { opportunity: { select: {
+        id: true; title: true; problemSolved: true; targetAudience: true;
+        category: true; businessModel: true; monetizationMethod: true; halalStatus: true;
+      } } };
+    }): Promise<({ opportunityId: string | null; opportunity: JobOpportunityRow | null } & Record<string, unknown>) | null>;
+  };
   /**
    * Phase 11.3 — optional. Required only by service jobs, which consult the
    * engagement payment gate BEFORE executing anything. A client without these
@@ -347,33 +357,68 @@ export async function runJob(
   }
 
   // 4. Opportunity verification + HALAL GATES (before any agent/AI access).
-  const opportunityId = typeof payload.opportunityId === 'string' ? payload.opportunityId : null;
+  // Factory jobs are product-scoped. Resolve the Product's persisted opportunity;
+  // never trust the optional caller opportunityId as the source of that linkage.
+  const callerOpportunityId = typeof payload.opportunityId === 'string' ? payload.opportunityId : null;
+  let opportunityId = callerOpportunityId;
   let opportunity: JobOpportunityRow | null = null;
-  if (opportunityId) {
+
+  if (isFactoryJobType(jobType)) {
+    const productId = typeof payload.productId === 'string' ? payload.productId : '';
+    try {
+      if (!productId || !db.product) {
+        return finishRow(db, row, 'HUMAN_REVIEW', null,
+          'Factory product safety linkage cannot be verified. No factory/provider action was performed.', null, row.retryCount);
+      }
+      const product = await db.product.findUnique({
+        where: { id: productId },
+        include: { opportunity: { select: {
+          id: true, title: true, problemSolved: true, targetAudience: true,
+          category: true, businessModel: true, monetizationMethod: true, halalStatus: true,
+        } } },
+      });
+      if (!product || !product.opportunityId || !product.opportunity) {
+        return finishRow(db, row, 'HUMAN_REVIEW', null,
+          'Factory product has no verifiable linked opportunity. No factory/provider action was performed.', null, row.retryCount);
+      }
+      if (callerOpportunityId && callerOpportunityId !== product.opportunityId) {
+        return finishRow(db, row, 'HUMAN_REVIEW', null,
+          'Caller opportunity does not match the product-linked opportunity. No factory/provider action was performed.', null, row.retryCount);
+      }
+      opportunityId = product.opportunityId;
+      opportunity = product.opportunity;
+    } catch (error) {
+      logger.warn('Factory product/opportunity preflight failed; refusing dispatch', {
+        error: String(error).slice(0, 150),
+      });
+      return finishRow(db, row, 'HUMAN_REVIEW', null,
+        'Factory product opportunity could not be verified. No factory/provider action was performed.', null, row.retryCount);
+    }
+  } else if (opportunityId) {
     try {
       opportunity = await db.opportunity.findUnique({ where: { id: opportunityId } });
     } catch (error) {
-      logger.warn('Job opportunity lookup failed', { error: String(error).slice(0, 150) });
+      logger.warn('Job opportunity lookup failed; refusing dispatch', { error: String(error).slice(0, 150) });
+      return finishRow(db, row, 'HUMAN_REVIEW', null,
+        'Opportunity safety status could not be verified. No execution was performed.', null, row.retryCount);
     }
+  }
+
+  if (opportunityId) {
     if (!opportunity) {
-      return finishRow(db, row, 'FAILED', null,
-        `Opportunity "${opportunityId}" was not found.`, null, row.retryCount);
+      return finishRow(db, row, 'HUMAN_REVIEW', null,
+        'Linked opportunity was not found. No execution was performed.', null, row.retryCount);
     }
     if (opportunity.halalStatus === 'NOT_ALLOWED') {
       logger.info('Job blocked by halal gate (NOT_ALLOWED); no agent or AI call made', { jobType, opportunityId });
       return finishRow(db, row, 'BLOCKED', null,
         'Blocked: opportunity halalStatus is NOT_ALLOWED. No agent or AI provider was invoked.', null, row.retryCount);
     }
-    if (opportunity.halalStatus === 'REVIEW_REQUIRED') {
-      return finishRow(db, row, 'HUMAN_REVIEW', null,
-        'Paused: opportunity halalStatus is REVIEW_REQUIRED. A qualified human must review before any execution.', null, row.retryCount);
-    }
     if (opportunity.halalStatus !== 'HALAL') {
       return finishRow(db, row, 'HUMAN_REVIEW', null,
-        'Paused: linked opportunity has no explicit HALAL verdict. No factory, agent, or AI provider was invoked.', null, row.retryCount);
+        'Paused: linked opportunity is not explicitly HALAL. No factory, agent, or AI provider was invoked.', null, row.retryCount);
     }
 
-    // Enforce persisted opportunity screening for factory jobs too; those jobs do not pass through AgentRegistry.
     const linkedDecision = await evaluateHalalExecution({
       objective: 'job:' + jobType.toLowerCase(),
       description: typeof payload.description === 'string' ? payload.description : '',
