@@ -23,6 +23,8 @@ type JobTypeLike = Parameters<typeof runJob>[0];
 
 function fakeDb(overrides: {
   opportunity?: Record<string, unknown> | null;
+  product?: { opportunityId: string | null; opportunity: Record<string, unknown> | null } | null;
+  productLookupError?: boolean;
   existing?: JobRunRow | null;
 } = {}): { db: JobDb; rows: JobRunRow[]; recoveries: NewFailureRecordData[] } {
   const rows: JobRunRow[] = [];
@@ -38,6 +40,21 @@ function fakeDb(overrides: {
           businessModel: 'Direct Sales', monetizationMethod: 'ONE_TIME_PURCHASE', halalStatus: 'HALAL',
         };
         return opp as unknown as Awaited<ReturnType<JobDb['opportunity']['findUnique']>>;
+      },
+    },
+    product: {
+      async findUnique({ where }) {
+        if (overrides.productLookupError) throw new Error('product lookup failed');
+        if (overrides.product === null) return null;
+        return (overrides.product ?? {
+          opportunityId: 'opp-product-linked',
+          opportunity: {
+            id: 'opp-product-linked', title: 'Test Opp', problemSolved: 'p',
+            targetAudience: 'Students', category: 'Digital Products',
+            businessModel: 'Direct Sales', monetizationMethod: 'ONE_TIME_PURCHASE',
+            halalStatus: 'HALAL',
+          },
+        }) as unknown as Awaited<ReturnType<NonNullable<JobDb['product']>['findUnique']>>;
       },
     },
     jobRun: {
@@ -228,6 +245,50 @@ describe('halal gating (Phase 4.5.2)', () => {
       { db, executeAgentJob: async () => { agentCalled = true; throw new Error('must not run'); } });
     assert.equal(outcome.status, 'HUMAN_REVIEW');
     assert.equal(agentCalled, false);
+  });
+
+  it('fails closed for productId-only factory jobs with unknown or risky linked opportunity', async () => {
+    for (const opportunity of [
+      {
+        id: 'opp-unknown', title: 'Education planner', problemSolved: 'Planner',
+        targetAudience: 'Students', category: 'education', businessModel: 'Direct Sales',
+        monetizationMethod: 'ONE_TIME_PURCHASE', halalStatus: 'PENDING_REVIEW',
+      },
+      {
+        id: 'opp-risky', title: 'Education planner', problemSolved: 'Planner',
+        targetAudience: 'Students', category: 'education', businessModel: 'interest-based lending',
+        monetizationMethod: 'ONE_TIME_PURCHASE', halalStatus: 'HALAL',
+      },
+    ]) {
+      const { db } = fakeDb({ product: { opportunityId: opportunity.id, opportunity } });
+      let factoryCalls = 0;
+      const outcome = await runJob('PRODUCT_DEPLOY', {
+        productId: 'product-linked', humanApprovalToken: 'valid-token',
+      }, `factory-product-only-${opportunity.id}`, {
+        db,
+        executeFactoryJob: async () => { factoryCalls += 1; return { status: 'SUCCEEDED', summary: null }; },
+      });
+      assert.equal(outcome.status, 'HUMAN_REVIEW');
+      assert.equal(factoryCalls, 0);
+    }
+  });
+
+  it('fails closed when product-linked opportunity is absent or product lookup fails', async () => {
+    for (const override of [
+      { product: { opportunityId: null, opportunity: null } },
+      { productLookupError: true },
+    ]) {
+      const { db } = fakeDb(override);
+      let factoryCalls = 0;
+      const outcome = await runJob('PRODUCT_DEPLOY', {
+        productId: 'product-linked', humanApprovalToken: 'valid-token',
+      }, `factory-product-preflight-${Boolean(override.productLookupError)}`, {
+        db,
+        executeFactoryJob: async () => { factoryCalls += 1; return { status: 'SUCCEEDED', summary: null }; },
+      });
+      assert.equal(outcome.status, 'HUMAN_REVIEW');
+      assert.equal(factoryCalls, 0);
+    }
   });
 
   it('holds linked factory jobs when the persisted verdict is unknown or stored fields require review', async () => {
