@@ -96,36 +96,6 @@ export async function evaluateHalalExecution(
     }
   }
 
-  // A human clearance applies only to the exact persisted opportunity content.
-  // It can clear REVIEW_REQUIRED keyword flags on that record, never NOT_ALLOWED
-  // and never risk introduced by caller-supplied overrides.
-  let hasMatchingClearance = false;
-  if (opportunity && input.opportunityId) {
-    try {
-      const contentHash = halalContentHash({
-        title: opportunity.title,
-        problemSolved: opportunity.problemSolved,
-        category: opportunity.category,
-        businessModel: opportunity.businessModel,
-        monetizationMethod: opportunity.monetizationMethod,
-        targetAudience: opportunity.targetAudience ?? '',
-      });
-      hasMatchingClearance = input.lookupClearance
-        ? await input.lookupClearance(input.opportunityId, contentHash)
-        : Boolean(await db.halalReview.findFirst({
-            where: { opportunityId: input.opportunityId, toStatus: 'HALAL', contentHash },
-            select: { id: true },
-          }));
-    } catch {
-      return {
-        allowed: false,
-        status: 'REVIEW_REQUIRED',
-        lookupFailed: true,
-        reasons: ['Human clearance could not be verified; execution is held.'],
-      };
-    }
-  }
-
   // Screen persisted opportunity fields independently from caller overrides.
   // Overrides may add context, but must never erase risk already stored on the linked record.
   const screeningInputs = opportunity
@@ -167,7 +137,36 @@ export async function evaluateHalalExecution(
     if (result.status === 'NOT_ALLOWED') {
       return { allowed: false, status: 'NOT_ALLOWED', reasons };
     }
-    if (result.status === 'REVIEW_REQUIRED' && !(index === 0 && opportunity && hasMatchingClearance)) {
+    if (result.status === 'REVIEW_REQUIRED') {
+      // Only the persisted-record pass may use an audited clearance, and only
+      // for the exact content hash reviewed by a human. Caller overrides never
+      // inherit that clearance.
+      if (index === 0 && opportunity && input.opportunityId) {
+        try {
+          const contentHash = halalContentHash({
+            title: opportunity.title,
+            problemSolved: opportunity.problemSolved,
+            category: opportunity.category,
+            businessModel: opportunity.businessModel,
+            monetizationMethod: opportunity.monetizationMethod,
+            targetAudience: opportunity.targetAudience ?? '',
+          });
+          const cleared = input.lookupClearance
+            ? await input.lookupClearance(input.opportunityId, contentHash)
+            : Boolean(await db.halalReview.findFirst({
+                where: { opportunityId: input.opportunityId, toStatus: 'HALAL', contentHash },
+                select: { id: true },
+              }));
+          if (cleared) continue;
+        } catch {
+          return {
+            allowed: false,
+            status: 'REVIEW_REQUIRED',
+            lookupFailed: true,
+            reasons: ['Human clearance could not be verified; execution is held.'],
+          };
+        }
+      }
       return { allowed: false, status: 'REVIEW_REQUIRED', reasons };
     }
   }
