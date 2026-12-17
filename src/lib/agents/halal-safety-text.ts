@@ -2,12 +2,12 @@ import { screenForHalalCompliance } from '@/lib/halal-filter';
 import type { AgentRequest } from './types';
 
 const SCALAR_FIELDS = [
-  'action', 'objective', 'researchObjective', 'validationObjective', 'category',
+  'action', 'objective', 'researchObjective', 'validationObjective',
   'productObjective', 'analyticsObjective', 'analysisObjective', 'description',
   'title', 'targetAudience', 'customerProblem', 'problemSolved',
   'preferredPlatform', 'budgetConstraints', 'businessModel',
-  'monetizationPreference', 'monetizationMethod', 'category', 'decisionScope',
-  'preferredValidationMethod', 'geography', 'marketCategory',
+  'monetizationPreference', 'monetizationMethod', 'decisionScope',
+  'preferredValidationMethod', 'geography',
 ] as const;
 
 const ARRAY_FIELDS = [
@@ -28,7 +28,7 @@ const INPUT_LIMIT_REASONS = [
 
 interface CollectedScreeningText {
   text: string;
-  category: string;
+  categories: string[];
   reviewRequired: boolean;
 }
 
@@ -63,6 +63,22 @@ function collectScreeningText(input: Record<string, unknown>): CollectedScreenin
     total += trimmed.length;
   };
 
+  // Treat both aliases as independent claims. A benign marketCategory must
+  // never mask a risky category (or vice versa).
+  for (const field of ['marketCategory', 'category'] as const) {
+    const value = input[field];
+    if (value === undefined || value === null) continue;
+    if (typeof value !== 'string') {
+      reviewRequired = true;
+      continue;
+    }
+    const trimmed = value.trim();
+    if (!trimmed) continue;
+    append(trimmed);
+    categories.push(trimmed);
+    if (reviewRequired) break;
+  }
+
   for (const field of SCALAR_FIELDS) {
     const value = input[field];
     if (value === undefined || value === null) continue;
@@ -88,7 +104,7 @@ function collectScreeningText(input: Record<string, unknown>): CollectedScreenin
     if (reviewRequired) break;
   }
 
-  return { text: values.join(' '), category: categoryValue, reviewRequired };
+  return { text: values.join(' '), categories, reviewRequired };
 }
 
 /** Deterministic, bounded allowlist extraction. Unknown nested objects are never stringified. */
@@ -105,14 +121,23 @@ export function screenAgentRequest(request: AgentRequest): AgentSafetyDecision {
     return { status: 'REVIEW_REQUIRED', reasons: INPUT_LIMIT_REASONS };
   }
 
-  const result = screenForHalalCompliance(
-    collected.text,
-    '',
-    collected.category || 'Digital Products',
-    'Direct Sales',
-    'ONE_TIME_PURCHASE',
-  );
-  return { status: result.status, reasons: result.reasons };
+  const categories = collected.categories.length > 0
+    ? collected.categories
+    : ['Digital Products'];
+
+  for (const category of categories) {
+    const result = screenForHalalCompliance(
+      collected.text,
+      '',
+      category,
+      'Direct Sales',
+      'ONE_TIME_PURCHASE',
+    );
+    if (result.status !== 'HALAL') {
+      return { status: result.status, reasons: result.reasons };
+    }
+  }
+  return { status: 'HALAL', reasons: [] };
 }
 
 /** Same bounded allowlist used by AgentRegistry and Job Runner. */
