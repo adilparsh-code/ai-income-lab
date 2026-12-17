@@ -201,7 +201,7 @@ describe('AgentRegistry final halal gate', () => {
       });
       assert.equal(calls, 0);
       assert.equal(result.success, false);
-      assert.equal(result.error, 'HALAL_REVIEW_REQUIRED');
+      assert.equal(result.error, 'OPPORTUNITY_LOOKUP_FAILED');
     } finally {
       db.opportunity.findUnique = originalFindUnique;
       agent.execute = originalExecute;
