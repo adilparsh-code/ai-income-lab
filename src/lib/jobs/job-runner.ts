@@ -406,8 +406,8 @@ export async function runJob(
 
   if (opportunityId) {
     if (!opportunity) {
-      return finishRow(db, row, 'HUMAN_REVIEW', null,
-        'Linked opportunity was not found. No execution was performed.', null, row.retryCount);
+      return finishRow(db, row, 'FAILED', null,
+        `Opportunity \"${opportunityId}\" was not found.`, null, row.retryCount);
     }
     if (opportunity.halalStatus === 'NOT_ALLOWED') {
       logger.info('Job blocked by halal gate (NOT_ALLOWED); no agent or AI call made', { jobType, opportunityId });
