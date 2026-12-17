@@ -83,7 +83,11 @@ class AgentRegistry {
       output: {},
       reasoning: verdict.reasons.join('; ') || 'Linked opportunity requires human review.',
       evidenceType: 'AI_INFERENCE',
-      error: verdict.status === 'NOT_ALLOWED' ? 'HALAL_NOT_ALLOWED' : 'HALAL_REVIEW_REQUIRED',
+      error: verdict.status === 'NOT_ALLOWED'
+        ? 'HALAL_NOT_ALLOWED'
+        : verdict.status === 'LOOKUP_FAILED'
+          ? 'OPPORTUNITY_LOOKUP_FAILED'
+          : 'HALAL_REVIEW_REQUIRED',
       executionTime: 0,
     };
   }
