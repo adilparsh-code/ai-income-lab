@@ -36,7 +36,7 @@ function fakeProduct(overrides: Record<string, unknown> = {}): ProductRecord {
     notes: SPEC_JSON,
     opportunityId: 'opp-1',
     lifecycleHistory: '[]',
-    opportunity: { halalStatus: 'HALAL' },
+    opportunity: { id: 'opp-1', halalStatus: 'HALAL' },
     ...overrides,
   } as ProductRecord;
 }
@@ -96,6 +96,24 @@ describe('factory jobs: input validation and gates', () => {
     withFakeDb(fakeProduct({ opportunity: { halalStatus: 'REVIEW_REQUIRED' } }));
     const outcome = await executeFactoryJob('PRODUCT_TEST', { productId: 'prod-1' });
     assert.equal(outcome.status, 'HUMAN_REVIEW');
+    withFakeDb(fakeProduct());
+  });
+
+  it('revalidates the exact product opportunity link and explicit HALAL verdict at dispatch', async () => {
+    const invalidSnapshots: ProductRecord[] = [
+      fakeProduct({ opportunityId: null, opportunity: null }),
+      fakeProduct({ opportunityId: 'opp-2', opportunity: { id: 'opp-2', halalStatus: 'HALAL' } }),
+      fakeProduct({ opportunity: { id: 'opp-1', halalStatus: 'PENDING_REVIEW' } }),
+      fakeProduct({ opportunity: null }),
+    ];
+    for (const product of invalidSnapshots) {
+      withFakeDb(product);
+      const outcome = await executeFactoryJob('PRODUCT_DEPLOY', {
+        productId: 'prod-1',
+        humanApprovalToken: 'unused-because-gate-runs-first',
+      }, { expectedOpportunityId: 'opp-1' });
+      assert.equal(outcome.status, 'HUMAN_REVIEW');
+    }
     withFakeDb(fakeProduct());
   });
 
