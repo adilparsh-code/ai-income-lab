@@ -238,7 +238,7 @@ async function productCreate(product: ProductRecord): Promise<FactoryJobOutcome>
   const decision = await applyProductTransition({
     productId: product.id,
     transition: 'SPEC_READY',
-    halalStatus,
+    halalStatus: (product.opportunity?.halalStatus as 'HALAL' | 'REVIEW_REQUIRED' | 'NOT_ALLOWED') ?? 'REVIEW_REQUIRED',
   });
   return {
     status: decision.ok ? 'SUCCEEDED' : 'FAILED',
