@@ -351,6 +351,51 @@ describe('AgentRegistry final halal gate', () => {
     }
   });
 
+  it('fails closed when exact-content clearance cannot be verified', async () => {
+    const agent = agentRegistry.getAgent('research');
+    assert.ok(agent);
+    const originalExecute = agent.execute;
+    let calls = 0;
+    agent.execute = async (): Promise<AgentResult> => {
+      calls += 1;
+      return { success: true, output: {}, reasoning: 'must not dispatch', evidenceType: 'AI_INFERENCE', executionTime: 0 };
+    };
+
+    const { db } = await import('@/lib/db');
+    const originalFindUnique = db.opportunity.findUnique;
+    const originalClearanceFindFirst = db.halalReview.findFirst;
+    db.opportunity.findUnique = (async () => ({
+      id: 'clearance-lookup-failure',
+      title: 'Education research opportunity',
+      problemSolved: 'Research educational demand',
+      targetAudience: 'Students',
+      category: 'education',
+      businessModel: 'interest-based lending',
+      monetizationMethod: 'ONE_TIME_PURCHASE',
+      halalStatus: 'HALAL',
+    })) as unknown as typeof db.opportunity.findUnique;
+    db.halalReview.findFirst = (async () => {
+      throw new Error('simulated clearance lookup failure');
+    }) as unknown as typeof db.halalReview.findFirst;
+
+    try {
+      const result = await agentRegistry.executeAgent({
+        agentType: 'research',
+        action: 'Research educational demand',
+        opportunityId: 'clearance-lookup-failure',
+        input: { researchObjective: 'Research educational demand', marketCategory: 'education' },
+      });
+      assert.equal(calls, 0);
+      assert.equal(result.success, false);
+      assert.equal(result.error, 'HALAL_REVIEW_REQUIRED');
+      assert.equal(result.safetyCheckUnavailable, true);
+    } finally {
+      db.opportunity.findUnique = originalFindUnique;
+      db.halalReview.findFirst = originalClearanceFindFirst;
+      agent.execute = originalExecute;
+    }
+  });
+
   it('permits clean input to reach the agent boundary', async () => {
     const agent = agentRegistry.getAgent('research');
     assert.ok(agent);
