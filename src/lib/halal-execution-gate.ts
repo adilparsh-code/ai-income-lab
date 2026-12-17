@@ -1,9 +1,10 @@
 import { screenForHalalCompliance } from '@/lib/halal-filter';
+import { halalContentHash } from '@/lib/halal-review';
 import { db } from '@/lib/db';
 
 export type HalalExecutionDecision =
   | { allowed: true; status: 'HALAL'; reasons: string[] }
-  | { allowed: false; status: 'NOT_ALLOWED' | 'REVIEW_REQUIRED'; reasons: string[] };
+  | { allowed: false; status: 'NOT_ALLOWED' | 'REVIEW_REQUIRED' | 'LOOKUP_FAILED'; reasons: string[] };
 
 export interface HalalExecutionInput {
   objective: string;
@@ -15,6 +16,8 @@ export interface HalalExecutionInput {
   opportunityId?: string;
   /** Optional deterministic test seam; production callers use the real Prisma lookup. */
   lookupOpportunity?: (id: string) => Promise<OpportunitySafetyRecord | null>;
+  /** Optional test seam for the exact-content human clearance lookup. */
+  lookupClearance?: (id: string, contentHash: string) => Promise<boolean>;
 }
 
 export interface OpportunitySafetyRecord {
@@ -58,7 +61,7 @@ export async function evaluateHalalExecution(
     } catch {
       return {
         allowed: false,
-        status: 'REVIEW_REQUIRED',
+        status: 'LOOKUP_FAILED',
         reasons: ['Opportunity safety record could not be verified; execution is held.'],
       };
     }
@@ -92,6 +95,34 @@ export async function evaluateHalalExecution(
     }
   }
 
+  // A human clearance is valid only for the exact persisted text reviewed.
+  // It may clear REVIEW_REQUIRED keyword flags, never NOT_ALLOWED or caller-supplied risk.
+  let hasMatchingClearance = false;
+  if (opportunity && input.opportunityId) {
+    try {
+      const contentHash = halalContentHash({
+        title: opportunity.title,
+        problemSolved: opportunity.problemSolved,
+        category: opportunity.category,
+        businessModel: opportunity.businessModel,
+        monetizationMethod: opportunity.monetizationMethod,
+        targetAudience: opportunity.targetAudience ?? '',
+      });
+      hasMatchingClearance = input.lookupClearance
+        ? await input.lookupClearance(input.opportunityId, contentHash)
+        : Boolean(await db.halalReview.findFirst({
+            where: { opportunityId: input.opportunityId, toStatus: 'HALAL', contentHash },
+            select: { id: true },
+          }));
+    } catch {
+      return {
+        allowed: false,
+        status: 'LOOKUP_FAILED',
+        reasons: ['Human clearance could not be verified; execution is held.'],
+      };
+    }
+  }
+
   // Screen persisted opportunity fields independently from caller overrides.
   // Overrides may add context, but must never erase risk already stored on the linked record.
   const screeningInputs = opportunity
@@ -119,7 +150,7 @@ export async function evaluateHalalExecution(
         extraText: input.extraText ?? '',
       }];
 
-  for (const screeningInput of screeningInputs) {
+  for (const [index, screeningInput] of screeningInputs.entries()) {
     const result = screenForHalalCompliance(
       input.objective,
       screeningInput.description,
@@ -133,7 +164,9 @@ export async function evaluateHalalExecution(
     if (result.status === 'NOT_ALLOWED') {
       return { allowed: false, status: 'NOT_ALLOWED', reasons };
     }
-    if (result.status === 'REVIEW_REQUIRED') {
+    // Only the persisted-record pass (index 0) may be cleared by a matching
+    // audited human review. Caller overrides are always independently screened.
+    if (result.status === 'REVIEW_REQUIRED' && !(index === 0 && opportunity && hasMatchingClearance)) {
       return { allowed: false, status: 'REVIEW_REQUIRED', reasons };
     }
   }
