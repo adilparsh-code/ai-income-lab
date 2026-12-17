@@ -199,12 +199,16 @@ export async function executeFactoryJob(
     return { status: 'FAILED', summary: null, error: `Product ${productId} not found.` };
   }
 
-  const halalStatus = product.opportunity?.halalStatus ?? 'HALAL';
+  // Fail closed: a missing or unrecognised verdict is never treated as HALAL.
+  const halalStatus = product.opportunity?.halalStatus;
   if (halalStatus === 'NOT_ALLOWED') {
     return { status: 'BLOCKED', summary: null, error: 'Blocked: opportunity halalStatus is NOT_ALLOWED. No factory action performed.' };
   }
   if (halalStatus === 'REVIEW_REQUIRED') {
     return { status: 'HUMAN_REVIEW', summary: null, error: 'Paused: opportunity halalStatus is REVIEW_REQUIRED. A human must review before factory actions.' };
+  }
+  if (halalStatus !== 'HALAL') {
+    return { status: 'HUMAN_REVIEW', summary: null, error: 'Paused: product has no explicit HALAL verdict. A human must review before factory actions.' };
   }
 
   const token = options.humanApprovalToken ?? (typeof payload.humanApprovalToken === 'string' ? payload.humanApprovalToken : undefined);
@@ -234,7 +238,7 @@ async function productCreate(product: ProductRecord): Promise<FactoryJobOutcome>
   const decision = await applyProductTransition({
     productId: product.id,
     transition: 'SPEC_READY',
-    halalStatus: (product.opportunity?.halalStatus as 'HALAL' | 'REVIEW_REQUIRED' | 'NOT_ALLOWED') ?? 'HALAL',
+    halalStatus: (product.opportunity?.halalStatus as 'HALAL' | 'REVIEW_REQUIRED' | 'NOT_ALLOWED') ?? 'REVIEW_REQUIRED',
   });
   return {
     status: decision.ok ? 'SUCCEEDED' : 'FAILED',

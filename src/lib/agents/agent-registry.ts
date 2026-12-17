@@ -5,6 +5,14 @@ import { ValidationAgent } from './validation-agent';
 import { ProductAgent } from './product-agent';
 import { AnalyticsAgent } from './analytics-agent';
 import { BusinessManagerAgent } from './business-manager-agent';
+import { screenAgentRequest } from './halal-safety-text';
+import { evaluateHalalExecution } from '@/lib/halal-execution-gate';
+
+function nonBlankString(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
 
 class AgentRegistry {
   private agents: Map<AgentType, BaseAgent> = new Map();
@@ -34,7 +42,70 @@ class AgentRegistry {
     return Array.from(this.agents.values()).find(agent => agent.id === id);
   }
 
+  private async evaluateLinkedOpportunityGate(request: AgentRequest): Promise<AgentResult | null> {
+    const input = request.input && typeof request.input === 'object' && !Array.isArray(request.input)
+      ? request.input as Record<string, unknown>
+      : {};
+    const topLevelId = typeof request.opportunityId === 'string' && request.opportunityId.trim()
+      ? request.opportunityId.trim()
+      : undefined;
+    const nestedId = typeof input.opportunityId === 'string' && input.opportunityId.trim()
+      ? input.opportunityId.trim()
+      : undefined;
+
+    if (topLevelId && nestedId && topLevelId !== nestedId) {
+      return {
+        success: false,
+        output: {},
+        reasoning: 'Conflicting linked opportunity identifiers; execution is held for human review.',
+        evidenceType: 'AI_INFERENCE',
+        error: 'HALAL_REVIEW_REQUIRED',
+        executionTime: 0,
+      };
+    }
+
+    const opportunityId = topLevelId ?? nestedId;
+    if (!opportunityId) return null;
+
+    const verdict = await evaluateHalalExecution({
+      objective: request.action,
+      description: nonBlankString(input.description),
+      category: nonBlankString(input.marketCategory) ?? nonBlankString(input.category),
+      businessModel: nonBlankString(input.businessModel),
+      monetizationMethod: nonBlankString(input.monetizationPreference)
+        ?? nonBlankString(input.monetizationMethod),
+      opportunityId,
+    });
+
+    if (verdict.allowed) return null;
+    return {
+      success: false,
+      output: {},
+      reasoning: verdict.reasons.join('; ') || 'Linked opportunity requires human review.',
+      evidenceType: 'AI_INFERENCE',
+      error: verdict.status === 'NOT_ALLOWED' ? 'HALAL_NOT_ALLOWED' : 'HALAL_REVIEW_REQUIRED',
+      ...(verdict.lookupFailed ? { safetyCheckUnavailable: true } : {}),
+      executionTime: 0,
+    };
+  }
+
   async executeAgent(request: AgentRequest): Promise<AgentResult> {
+    // Final defence-in-depth gate: it must run before agent.execute/provider access.
+    const safety = screenAgentRequest(request);
+    if (safety.status !== 'HALAL') {
+      return {
+        success: false,
+        output: {},
+        reasoning: safety.reasons.join('; '),
+        evidenceType: 'AI_INFERENCE',
+        error: safety.status === 'NOT_ALLOWED' ? 'HALAL_NOT_ALLOWED' : 'HALAL_REVIEW_REQUIRED',
+        executionTime: 0,
+      };
+    }
+
+    const linkedOpportunityGate = await this.evaluateLinkedOpportunityGate(request);
+    if (linkedOpportunityGate) return linkedOpportunityGate;
+
     const agent = this.getAgent(request.agentType);
     
     if (!agent) {
