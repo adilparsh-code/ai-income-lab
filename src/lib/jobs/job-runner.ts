@@ -387,6 +387,18 @@ export async function runJob(
       }
       opportunityId = product.opportunityId;
       opportunity = product.opportunity;
+      if (row.opportunityId !== opportunityId) {
+        try {
+          row = await db.jobRun.update({ where: { id: row.id }, data: { opportunityId } });
+        } catch (error) {
+          logger.warn('Factory opportunity audit-link persistence failed; refusing dispatch', {
+            error: String(error).slice(0, 150),
+          });
+          return finishRow(db, row, 'HUMAN_REVIEW', null,
+            'Factory job held: the verified product opportunity link could not be persisted. No factory/provider action was performed.',
+            null, row.retryCount);
+        }
+      }
     } catch (error) {
       logger.warn('Factory product/opportunity preflight failed; refusing dispatch', {
         error: String(error).slice(0, 150),
