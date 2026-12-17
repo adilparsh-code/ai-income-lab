@@ -94,7 +94,7 @@ export interface ProductRecord {
 
 export interface FactoryDbSurface {
   product: {
-    findUnique(args: { where: { id: string }; include?: { opportunity: { select: { halalStatus: true } } } }): Promise<ProductRecord | null>;
+    findUnique(args: { where: { id: string }; include?: { opportunity: { select: { id: true; halalStatus: true } } } }): Promise<ProductRecord | null>;
     update(args: { where: { id: string }; data: Record<string, unknown> }): Promise<unknown>;
   };
   revenue: {
