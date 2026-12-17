@@ -265,7 +265,7 @@ describe('halal gating (Phase 4.5.2)', () => {
         monetizationMethod: 'interest-based lending', halalStatus: 'HALAL',
       },
     ]) {
-      const { db } = fakeDb({ product: { opportunityId: opportunity.id, opportunity } });
+      const { db, rows } = fakeDb({ product: { opportunityId: opportunity.id, opportunity } });
       let factoryCalls = 0;
       const outcome = await runJob('PRODUCT_DEPLOY', {
         productId: 'product-linked', humanApprovalToken: 'valid-token',
@@ -275,6 +275,7 @@ describe('halal gating (Phase 4.5.2)', () => {
       });
       assert.equal(outcome.status, 'HUMAN_REVIEW');
       assert.equal(factoryCalls, 0);
+      assert.equal(rows[0]?.opportunityId, opportunity.id, 'persisted job row records the authoritative product opportunity');
     }
   });
 
