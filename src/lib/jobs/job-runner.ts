@@ -129,6 +129,13 @@ export interface JobDb {
   opportunity: {
     findUnique(args: { where: { id: string } }): Promise<JobOpportunityRow | null>;
   };
+  /** Exact-content human halal clearances; optional test clients fail closed. */
+  halalReview?: {
+    findFirst(args: {
+      where: { opportunityId: string; toStatus: 'HALAL'; contentHash: string };
+      select: { id: true };
+    }): Promise<{ id: string } | null>;
+  };
   /** Product lookup used to resolve its persisted opportunity before factory dispatch. */
   product?: {
     findUnique(args: {
@@ -427,6 +434,10 @@ export async function runJob(
       monetizationMethod: typeof payload.monetizationMethod === 'string' ? payload.monetizationMethod : '',
       opportunityId,
       lookupOpportunity: async () => opportunity,
+      lookupClearance: async (id, contentHash) => Boolean(await db.halalReview?.findFirst({
+        where: { opportunityId: id, toStatus: 'HALAL', contentHash },
+        select: { id: true },
+      })),
     });
     if (!linkedDecision.allowed) {
       const status = linkedDecision.status === 'NOT_ALLOWED' ? 'BLOCKED' : 'HUMAN_REVIEW';
