@@ -39,6 +39,12 @@ function collectScreeningText(input: Record<string, unknown>): CollectedScreenin
   let reviewRequired = false;
   const marketCategory = typeof input.marketCategory === 'string' ? input.marketCategory.trim() : '';
   const categoryAlias = typeof input.category === 'string' ? input.category.trim() : '';
+  // These aliases can carry independent policy meaning. Conflicting values
+  // are ambiguous and must be held rather than allowing the preferred alias
+  // to hide a stricter category supplied through the other field.
+  if (marketCategory && categoryAlias && marketCategory.toLowerCase() !== categoryAlias.toLowerCase()) {
+    reviewRequired = true;
+  }
   const categoryValue = marketCategory || categoryAlias;
 
   const append = (value: unknown) => {
