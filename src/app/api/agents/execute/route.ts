@@ -120,6 +120,13 @@ export async function POST(request: Request) {
     if (!result.success && result.error === 'HALAL_REVIEW_REQUIRED') {
       return NextResponse.json({ ...result, status: 'HUMAN_REVIEW' }, { status: 409 });
     }
+    if (!result.success && result.error === 'OPPORTUNITY_LOOKUP_FAILED') {
+      logger.error('Linked opportunity safety recheck failed inside AgentRegistry; refusing dispatch');
+      return NextResponse.json(
+        { ...result, status: 'SERVICE_UNAVAILABLE', error: 'Opportunity safety status unavailable; execution refused' },
+        { status: 503 },
+      );
+    }
 
     return NextResponse.json(result);
   } catch (error) {
