@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { agentRegistry } from '../agent-registry';
+import { halalContentHash } from '@/lib/halal-review';
 import type { AgentRequest, AgentResult } from '../types';
 
 describe('AgentRegistry final halal gate', () => {
@@ -202,6 +203,150 @@ describe('AgentRegistry final halal gate', () => {
       assert.equal(result.error, 'HALAL_REVIEW_REQUIRED');
     } finally {
       db.opportunity.findUnique = originalFindUnique;
+      agent.execute = originalExecute;
+    }
+  });
+
+  it('requires an exact-content audited clearance before allowing persisted review-required fields', async () => {
+    const agent = agentRegistry.getAgent('research');
+    assert.ok(agent);
+    const originalExecute = agent.execute;
+    let calls = 0;
+    agent.execute = async (): Promise<AgentResult> => {
+      calls += 1;
+      return { success: true, output: {}, reasoning: 'must remain held without clearance', evidenceType: 'AI_INFERENCE', executionTime: 0 };
+    };
+
+    const { db } = await import('@/lib/db');
+    const originalFindUnique = db.opportunity.findUnique;
+    const originalClearanceFindFirst = db.halalReview.findFirst;
+    const opportunity = {
+      id: 'uncleared-opportunity',
+      title: 'Education research opportunity',
+      problemSolved: 'Research educational demand',
+      targetAudience: 'Students',
+      category: 'education',
+      businessModel: 'interest-based lending',
+      monetizationMethod: 'ONE_TIME_PURCHASE',
+      halalStatus: 'HALAL',
+    };
+    db.opportunity.findUnique = (async () => opportunity) as unknown as typeof db.opportunity.findUnique;
+    db.halalReview.findFirst = (async () => null) as unknown as typeof db.halalReview.findFirst;
+
+    try {
+      const result = await agentRegistry.executeAgent({
+        agentType: 'research',
+        action: 'Research educational demand',
+        opportunityId: opportunity.id,
+        input: { researchObjective: 'Research educational demand', marketCategory: 'education' },
+      });
+      assert.equal(calls, 0);
+      assert.equal(result.success, false);
+      assert.equal(result.error, 'HALAL_REVIEW_REQUIRED');
+    } finally {
+      db.opportunity.findUnique = originalFindUnique;
+      db.halalReview.findFirst = originalClearanceFindFirst;
+      agent.execute = originalExecute;
+    }
+  });
+
+  it('honors an audited clearance only for the exact persisted opportunity content', async () => {
+    const agent = agentRegistry.getAgent('research');
+    assert.ok(agent);
+    const originalExecute = agent.execute;
+    let calls = 0;
+    agent.execute = async (): Promise<AgentResult> => {
+      calls += 1;
+      return { success: true, output: {}, reasoning: 'exact content was cleared', evidenceType: 'AI_INFERENCE', executionTime: 0 };
+    };
+
+    const { db } = await import('@/lib/db');
+    const originalFindUnique = db.opportunity.findUnique;
+    const originalClearanceFindFirst = db.halalReview.findFirst;
+    const opportunity = {
+      id: 'cleared-opportunity',
+      title: 'Education research opportunity',
+      problemSolved: 'Research educational demand',
+      targetAudience: 'Students',
+      category: 'education',
+      businessModel: 'interest-based lending',
+      monetizationMethod: 'ONE_TIME_PURCHASE',
+      halalStatus: 'HALAL',
+    };
+    const expectedHash = halalContentHash(opportunity);
+    let queriedHash = '';
+    db.opportunity.findUnique = (async () => opportunity) as unknown as typeof db.opportunity.findUnique;
+    db.halalReview.findFirst = (async (args: Parameters<typeof db.halalReview.findFirst>[0]) => {
+      queriedHash = args.where.contentHash ?? '';
+      return queriedHash === expectedHash ? { id: 'audited-review' } : null;
+    }) as unknown as typeof db.halalReview.findFirst;
+
+    try {
+      const result = await agentRegistry.executeAgent({
+        agentType: 'research',
+        action: 'Research educational demand',
+        opportunityId: opportunity.id,
+        input: {
+          researchObjective: 'Research educational demand',
+          marketCategory: 'education',
+          businessModel: 'Direct Sales',
+          monetizationPreference: 'ONE_TIME_PURCHASE',
+        },
+      });
+      assert.equal(queriedHash, expectedHash);
+      assert.equal(calls, 1);
+      assert.equal(result.success, true);
+    } finally {
+      db.opportunity.findUnique = originalFindUnique;
+      db.halalReview.findFirst = originalClearanceFindFirst;
+      agent.execute = originalExecute;
+    }
+  });
+
+  it('does not let an audited persisted clearance hide risk in caller overrides', async () => {
+    const agent = agentRegistry.getAgent('research');
+    assert.ok(agent);
+    const originalExecute = agent.execute;
+    let calls = 0;
+    agent.execute = async (): Promise<AgentResult> => {
+      calls += 1;
+      return { success: true, output: {}, reasoning: 'caller override must remain screened', evidenceType: 'AI_INFERENCE', executionTime: 0 };
+    };
+
+    const { db } = await import('@/lib/db');
+    const originalFindUnique = db.opportunity.findUnique;
+    const originalClearanceFindFirst = db.halalReview.findFirst;
+    const opportunity = {
+      id: 'cleared-opportunity-override',
+      title: 'Education research opportunity',
+      problemSolved: 'Research educational demand',
+      targetAudience: 'Students',
+      category: 'education',
+      businessModel: 'interest-based lending',
+      monetizationMethod: 'ONE_TIME_PURCHASE',
+      halalStatus: 'HALAL',
+    };
+    db.opportunity.findUnique = (async () => opportunity) as unknown as typeof db.opportunity.findUnique;
+    db.halalReview.findFirst = (async () => ({ id: 'audited-review' })) as unknown as typeof db.halalReview.findFirst;
+
+    try {
+      const result = await agentRegistry.executeAgent({
+        agentType: 'research',
+        action: 'Research educational demand',
+        opportunityId: opportunity.id,
+        input: {
+          researchObjective: 'Research educational demand',
+          marketCategory: 'education',
+          businessModel: 'interest-based lending',
+          monetizationPreference: 'ONE_TIME_PURCHASE',
+        },
+      });
+      assert.equal(calls, 0);
+      assert.equal(result.success, false);
+      assert.equal(result.error, 'HALAL_REVIEW_REQUIRED');
+    } finally {
+      db.opportunity.findUnique = originalFindUnique;
+      db.halalReview.findFirst = originalClearanceFindFirst;
       agent.execute = originalExecute;
     }
   });
