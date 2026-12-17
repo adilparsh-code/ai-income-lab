@@ -277,7 +277,8 @@ describe('AgentRegistry final halal gate', () => {
     let queriedHash = '';
     db.opportunity.findUnique = (async () => opportunity) as unknown as typeof db.opportunity.findUnique;
     db.halalReview.findFirst = (async (args: Parameters<typeof db.halalReview.findFirst>[0]) => {
-      queriedHash = args.where.contentHash ?? '';
+      const candidateHash = args?.where?.contentHash;
+      queriedHash = typeof candidateHash === 'string' ? candidateHash : '';
       return queriedHash === expectedHash ? { id: 'audited-review' } : null;
     }) as unknown as typeof db.halalReview.findFirst;
 
