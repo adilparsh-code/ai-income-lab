@@ -208,6 +208,47 @@ describe('AgentRegistry final halal gate', () => {
     }
   });
 
+  it('does not treat a missing exact-content clearance as permission to execute', async () => {
+    const agent = agentRegistry.getAgent('research');
+    assert.ok(agent);
+    const originalExecute = agent.execute;
+    let calls = 0;
+    agent.execute = async (): Promise<AgentResult> => {
+      calls += 1;
+      return { success: true, output: {}, reasoning: 'must remain held', evidenceType: 'AI_INFERENCE', executionTime: 0 };
+    };
+    const { db } = await import('@/lib/db');
+    const originalFindUnique = db.opportunity.findUnique;
+    const originalClearanceFindFirst = db.halalReview.findFirst;
+    db.opportunity.findUnique = (async () => ({
+      id: 'uncleared-opportunity',
+      title: 'Education research opportunity',
+      problemSolved: 'Research educational demand',
+      targetAudience: 'Students',
+      category: 'education',
+      businessModel: 'interest-based lending',
+      monetizationMethod: 'ONE_TIME_PURCHASE',
+      halalStatus: 'HALAL',
+    })) as unknown as typeof db.opportunity.findUnique;
+    db.halalReview.findFirst = (async () => null) as unknown as typeof db.halalReview.findFirst;
+
+    try {
+      const result = await agentRegistry.executeAgent({
+        agentType: 'research',
+        action: 'Research educational demand',
+        opportunityId: 'uncleared-opportunity',
+        input: { researchObjective: 'Research educational demand', marketCategory: 'education' },
+      });
+      assert.equal(calls, 0);
+      assert.equal(result.success, false);
+      assert.equal(result.error, 'HALAL_REVIEW_REQUIRED');
+    } finally {
+      db.opportunity.findUnique = originalFindUnique;
+      db.halalReview.findFirst = originalClearanceFindFirst;
+      agent.execute = originalExecute;
+    }
+  });
+
   it('holds conflicting marketCategory and category aliases for review', () => {
     const result = screenAgentPayload({
       researchObjective: 'Research educational demand',
