@@ -255,9 +255,14 @@ describe('halal gating (Phase 4.5.2)', () => {
         monetizationMethod: 'ONE_TIME_PURCHASE', halalStatus: 'PENDING_REVIEW',
       },
       {
-        id: 'opp-risky', title: 'Education planner', problemSolved: 'Planner',
+        id: 'opp-risky-business-model', title: 'Education planner', problemSolved: 'Planner',
         targetAudience: 'Students', category: 'education', businessModel: 'interest-based lending',
         monetizationMethod: 'ONE_TIME_PURCHASE', halalStatus: 'HALAL',
+      },
+      {
+        id: 'opp-risky-monetization', title: 'Education planner', problemSolved: 'Planner',
+        targetAudience: 'Students', category: 'education', businessModel: 'Direct Sales',
+        monetizationMethod: 'interest-based lending', halalStatus: 'HALAL',
       },
     ]) {
       const { db } = fakeDb({ product: { opportunityId: opportunity.id, opportunity } });
@@ -293,12 +298,14 @@ describe('halal gating (Phase 4.5.2)', () => {
 
   it('holds linked factory jobs when the persisted verdict is unknown or stored fields require review', async () => {
     let factoryCalled = false;
+    const unknownOpportunity = {
+      id: 'opp-unknown', title: 'Education planner', problemSolved: 'Planner',
+      targetAudience: 'Students', category: 'education', businessModel: 'Direct Sales',
+      monetizationMethod: 'ONE_TIME_PURCHASE', halalStatus: 'PENDING_REVIEW',
+    };
     const unknown = fakeDb({
-      opportunity: {
-        id: 'opp-unknown', title: 'Education planner', problemSolved: 'Planner',
-        targetAudience: 'Students', category: 'education', businessModel: 'Direct Sales',
-        monetizationMethod: 'ONE_TIME_PURCHASE', halalStatus: 'PENDING_REVIEW',
-      },
+      opportunity: unknownOpportunity,
+      product: { opportunityId: 'opp-unknown', opportunity: unknownOpportunity },
     });
     const unknownOutcome = await runJob('PRODUCT_DEPLOY', {
       productId: 'product-1', opportunityId: 'opp-unknown', humanApprovalToken: 'approved',
@@ -309,12 +316,14 @@ describe('halal gating (Phase 4.5.2)', () => {
     assert.equal(unknownOutcome.status, 'HUMAN_REVIEW');
     assert.equal(factoryCalled, false);
 
+    const riskyOpportunity = {
+      id: 'opp-risky', title: 'Education planner', problemSolved: 'Planner',
+      targetAudience: 'Students', category: 'finance', businessModel: 'Direct Sales',
+      monetizationMethod: 'ONE_TIME_PURCHASE', halalStatus: 'HALAL',
+    };
     const risky = fakeDb({
-      opportunity: {
-        id: 'opp-risky', title: 'Education planner', problemSolved: 'Planner',
-        targetAudience: 'Students', category: 'finance', businessModel: 'Direct Sales',
-        monetizationMethod: 'ONE_TIME_PURCHASE', halalStatus: 'HALAL',
-      },
+      opportunity: riskyOpportunity,
+      product: { opportunityId: 'opp-risky', opportunity: riskyOpportunity },
     });
     const riskyOutcome = await runJob('PRODUCT_DEPLOY', {
       productId: 'product-2', opportunityId: 'opp-risky', humanApprovalToken: 'approved',
