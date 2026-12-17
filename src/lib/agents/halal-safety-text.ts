@@ -37,9 +37,7 @@ function collectScreeningText(input: Record<string, unknown>): CollectedScreenin
   let total = 0;
   let valueCount = 0;
   let reviewRequired = false;
-  const marketCategory = typeof input.marketCategory === 'string' ? input.marketCategory.trim() : '';
-  const categoryAlias = typeof input.category === 'string' ? input.category.trim() : '';
-  const categoryValue = marketCategory || categoryAlias;
+  const categories: string[] = [];
 
   const append = (value: unknown) => {
     if (typeof value !== 'string') {
