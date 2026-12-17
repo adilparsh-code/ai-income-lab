@@ -278,16 +278,27 @@ describe('halal gating (Phase 4.5.2)', () => {
     }
   });
 
-  it('fails closed when product-linked opportunity is absent or product lookup fails', async () => {
+  it('fails closed when product linkage is absent, unreadable, or conflicts with caller input', async () => {
+    const linkedOpportunity = {
+      id: 'opp-authoritative', title: 'Education planner', problemSolved: 'Planner',
+      targetAudience: 'Students', category: 'education', businessModel: 'Direct Sales',
+      monetizationMethod: 'ONE_TIME_PURCHASE', halalStatus: 'HALAL',
+    };
     for (const override of [
       { product: { opportunityId: null, opportunity: null } },
       { productLookupError: true },
+      {
+        product: { opportunityId: 'opp-authoritative', opportunity: linkedOpportunity },
+        opportunity: linkedOpportunity,
+        callerOpportunityId: 'opp-caller',
+      },
     ]) {
       const { db } = fakeDb(override);
       let factoryCalls = 0;
       const outcome = await runJob('PRODUCT_DEPLOY', {
         productId: 'product-linked', humanApprovalToken: 'valid-token',
-      }, `factory-product-preflight-${Boolean(override.productLookupError)}`, {
+        ...(override.callerOpportunityId ? { opportunityId: override.callerOpportunityId } : {}),
+      }, `factory-product-preflight-${Boolean(override.productLookupError)}-${Boolean(override.callerOpportunityId)}`, {
         db,
         executeFactoryJob: async () => { factoryCalls += 1; return { status: 'SUCCEEDED', summary: null }; },
       });
