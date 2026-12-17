@@ -93,6 +93,12 @@ describe('halal safety text extraction', () => {
     assert.equal(screenAgentPayload({ researchObjective: 'Find educational demand', marketCategory: 'education' }).status, 'HALAL');
   });
 
+  it('screens both category aliases independently so a benign alias cannot mask risk', () => {
+    assert.equal(screenAgentPayload({ marketCategory: 'education', category: 'finance' }).status, 'REVIEW_REQUIRED');
+    assert.equal(screenAgentPayload({ marketCategory: 'education', category: 'gambling' }).status, 'NOT_ALLOWED');
+    assert.equal(screenAgentPayload({ marketCategory: 'gambling', category: 'education' }).status, 'NOT_ALLOWED');
+  });
+
   it('screens the action field before provider dispatch', () => {
     assert.equal(
       screenAgentRequest({ agentType: 'product', action: prohibited, input: {} }).status,
