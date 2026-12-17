@@ -3,7 +3,7 @@ import { db } from '@/lib/db';
 
 export type HalalExecutionDecision =
   | { allowed: true; status: 'HALAL'; reasons: string[] }
-  | { allowed: false; status: 'NOT_ALLOWED' | 'REVIEW_REQUIRED'; reasons: string[] };
+  | { allowed: false; status: 'NOT_ALLOWED' | 'REVIEW_REQUIRED'; reasons: string[]; lookupFailed?: boolean };
 
 export interface HalalExecutionInput {
   objective: string;
@@ -59,6 +59,7 @@ export async function evaluateHalalExecution(
       return {
         allowed: false,
         status: 'REVIEW_REQUIRED',
+        lookupFailed: true,
         reasons: ['Opportunity safety record could not be verified; execution is held.'],
       };
     }

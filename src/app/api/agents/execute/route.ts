@@ -114,6 +114,12 @@ export async function POST(request: Request) {
     if (!result.success && result.error === 'Agent not found') {
       return NextResponse.json(result, { status: 404 });
     }
+    if (!result.success && result.safetyCheckUnavailable) {
+      return NextResponse.json(
+        { success: false, error: 'Opportunity safety status unavailable; execution refused' },
+        { status: 503 },
+      );
+    }
     if (!result.success && result.error === 'HALAL_NOT_ALLOWED') {
       return NextResponse.json({ ...result, status: 'BLOCKED' }, { status: 403 });
     }

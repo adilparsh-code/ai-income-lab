@@ -80,6 +80,14 @@ describe('factory jobs: input validation and gates', () => {
     withFakeDb(fakeProduct());
   });
 
+  it('holds factory actions when the linked verdict is missing or unrecognised', async () => {
+    for (const opportunity of [null, { halalStatus: 'PENDING_REVIEW' }]) {
+      withFakeDb(fakeProduct({ opportunity }));
+      const outcome = await executeFactoryJob('PRODUCT_TEST', { productId: 'prod-1' });
+      assert.equal(outcome.status, 'HUMAN_REVIEW');
+    }
+  });
+
   it('blocks every factory action for NOT_ALLOWED opportunities (no provider calls)', async () => {
     withFakeDb(fakeProduct({ opportunity: { halalStatus: 'NOT_ALLOWED' } }));
     const outcome = await executeFactoryJob('PRODUCT_PUBLISH', {
