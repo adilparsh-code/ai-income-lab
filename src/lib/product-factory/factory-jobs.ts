@@ -66,6 +66,8 @@ export interface FactoryJobOptions {
   humanApprovalToken?: string;
   /** Test seam: skip durable build/deploy/asset persistence. */
   skipPersistence?: boolean;
+  /** Job Runner's preflight snapshot; the factory revalidates it at dispatch time. */
+  expectedOpportunityId?: string;
 }
 
 /** Map a factory outcome onto the shared job statuses (halal dominates). */
@@ -87,12 +89,12 @@ export interface ProductRecord {
   notes: string;
   opportunityId: string | null;
   lifecycleHistory: string;
-  opportunity?: { halalStatus: string } | null;
+  opportunity?: { id: string; halalStatus: string } | null;
 }
 
 export interface FactoryDbSurface {
   product: {
-    findUnique(args: { where: { id: string }; include?: { opportunity: { select: { halalStatus: true } } } }): Promise<ProductRecord | null>;
+    findUnique(args: { where: { id: string }; include?: { opportunity: { select: { id: true; halalStatus: true } } } }): Promise<ProductRecord | null>;
     update(args: { where: { id: string }; data: Record<string, unknown> }): Promise<unknown>;
   };
   revenue: {
@@ -118,7 +120,7 @@ function currentDb(): FactoryDbSurface {
 async function loadProduct(productId: string): Promise<ProductRecord | null> {
   const product = await currentDb().product.findUnique({
     where: { id: productId },
-    include: { opportunity: { select: { halalStatus: true } } },
+    include: { opportunity: { select: { id: true, halalStatus: true } } },
   });
   return product ?? null;
 }
@@ -199,12 +201,26 @@ export async function executeFactoryJob(
     return { status: 'FAILED', summary: null, error: `Product ${productId} not found.` };
   }
 
-  const halalStatus = product.opportunity?.halalStatus ?? 'HALAL';
+  // Re-check the exact link at the action boundary. A deletion, relink, or
+  // verdict change after Job Runner preflight must never become an implicit HALAL.
+  if (options.expectedOpportunityId !== undefined && (
+    product.opportunityId !== options.expectedOpportunityId ||
+    product.opportunity?.id !== options.expectedOpportunityId ||
+    product.opportunity.halalStatus !== 'HALAL'
+  )) {
+    return { status: 'HUMAN_REVIEW', summary: null,
+      error: 'Factory action refused: the product opportunity link or explicit HALAL verdict changed after preflight.' };
+  }
+  if (product.opportunityId && !product.opportunity) {
+    return { status: 'HUMAN_REVIEW', summary: null,
+      error: 'Factory action refused: the linked opportunity could not be verified.' };
+  }
+  const halalStatus = product.opportunity?.halalStatus;
   if (halalStatus === 'NOT_ALLOWED') {
     return { status: 'BLOCKED', summary: null, error: 'Blocked: opportunity halalStatus is NOT_ALLOWED. No factory action performed.' };
   }
-  if (halalStatus === 'REVIEW_REQUIRED') {
-    return { status: 'HUMAN_REVIEW', summary: null, error: 'Paused: opportunity halalStatus is REVIEW_REQUIRED. A human must review before factory actions.' };
+  if (halalStatus !== undefined && halalStatus !== 'HALAL') {
+    return { status: 'HUMAN_REVIEW', summary: null, error: 'Paused: opportunity does not have an explicit HALAL verdict. A human must review before factory actions.' };
   }
 
   const token = options.humanApprovalToken ?? (typeof payload.humanApprovalToken === 'string' ? payload.humanApprovalToken : undefined);
