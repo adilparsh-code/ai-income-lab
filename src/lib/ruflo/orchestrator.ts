@@ -241,6 +241,8 @@ async function runAgentStep(
   // are NOT 1:1 (the analytics agent implements the TRACKING stage, and the
   // validation agent also powers the deterministic EXPERIMENT planning), so
   // deriving the stage from the agent type would mislabel step summaries.
+  const resultOutput = isRecord(result.output) ? result.output : {};
+  const safetyCheckUnavailable = resultOutput.safetyCheckUnavailable === true;
   const summary: PipelineStepSummary = {
     stage,
     executed: true,
@@ -251,9 +253,10 @@ async function runAgentStep(
     fallbackUsed: result.fallbackUsed ?? false,
     durationMs: result.executionTime,
     output: {
-      ...(isRecord(result.output) ? result.output : {}),
-      ...(result.error === 'HALAL_REVIEW_REQUIRED' ? { humanReviewRequired: true } : {}),
+      ...resultOutput,
+      ...(result.error === 'HALAL_REVIEW_REQUIRED' && !safetyCheckUnavailable ? { humanReviewRequired: true } : {}),
       ...(result.error === 'HALAL_NOT_ALLOWED' ? { blocked: true } : {}),
+      ...(safetyCheckUnavailable ? { safetyCheckUnavailable: true } : {}),
     },
     aiUsage: result.aiUsage ?? null,
   };
@@ -475,8 +478,9 @@ export async function runPipeline(request: PipelineRequest): Promise<PipelineRun
     );
     steps.push(researchStep);
     if (!researchStep.success) {
+      const safetyUnavailable = researchStep.summary.output?.safetyCheckUnavailable === true;
       return finalize({
-        status: 'PARTIAL',
+        status: safetyUnavailable ? 'FAILED' : 'PARTIAL',
         opportunityId: opportunity?.id,
         objective,
         reasoning: 'Research stage failed; downstream stages were not attempted (fail-closed).',
@@ -508,8 +512,9 @@ export async function runPipeline(request: PipelineRequest): Promise<PipelineRun
     );
     steps.push(validationStep);
     if (!validationStep.success) {
+      const safetyUnavailable = validationStep.summary.output?.safetyCheckUnavailable === true;
       return finalize({
-        status: 'PARTIAL',
+        status: safetyUnavailable ? 'FAILED' : 'PARTIAL',
         opportunityId: opportunity?.id,
         objective,
         reasoning: 'Validation stage failed; downstream stages were not attempted (fail-closed).',
@@ -542,8 +547,9 @@ export async function runPipeline(request: PipelineRequest): Promise<PipelineRun
     );
     steps.push(productStep);
     if (!productStep.success) {
+      const safetyUnavailable = productStep.summary.output?.safetyCheckUnavailable === true;
       return finalize({
-        status: 'PARTIAL',
+        status: safetyUnavailable ? 'FAILED' : 'PARTIAL',
         opportunityId: opportunity?.id,
         objective,
         reasoning: 'Product stage failed; downstream stages were not attempted (fail-closed).',
@@ -612,8 +618,9 @@ export async function runPipeline(request: PipelineRequest): Promise<PipelineRun
     );
     steps.push(trackingStep);
     if (!trackingStep.success) {
+      const safetyUnavailable = trackingStep.summary.output?.safetyCheckUnavailable === true;
       return finalize({
-        status: 'PARTIAL',
+        status: safetyUnavailable ? 'FAILED' : 'PARTIAL',
         opportunityId: opportunity?.id,
         objective,
         reasoning: 'Tracking stage failed; the run stopped with earlier stage outputs intact.',
