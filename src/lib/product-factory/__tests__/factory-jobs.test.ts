@@ -36,7 +36,16 @@ function fakeProduct(overrides: Record<string, unknown> = {}): ProductRecord {
     notes: SPEC_JSON,
     opportunityId: 'opp-1',
     lifecycleHistory: '[]',
-    opportunity: { halalStatus: 'HALAL' },
+    opportunity: {
+      id: 'opp-1',
+      title: 'LedgerLite bookkeeping planner',
+      problemSolved: 'Manual bookkeeping is slow',
+      targetAudience: 'indie developers',
+      category: 'education',
+      businessModel: 'Direct Sales',
+      monetizationMethod: 'ONE_TIME_PURCHASE',
+      halalStatus: 'HALAL',
+    },
     ...overrides,
   } as ProductRecord;
 }
@@ -105,6 +114,38 @@ describe('factory jobs: input validation and gates', () => {
     const outcome = await executeFactoryJob('PRODUCT_TEST', { productId: 'prod-1' });
     assert.equal(outcome.status, 'HUMAN_REVIEW');
     withFakeDb(fakeProduct());
+  });
+
+  it('re-screens persisted opportunity fields at the factory action boundary', async () => {
+    const risky = fakeProduct({
+      opportunity: {
+        id: 'opp-1',
+        title: 'LedgerLite bookkeeping planner',
+        problemSolved: 'Manual bookkeeping is slow',
+        targetAudience: 'indie developers',
+        category: 'education',
+        businessModel: 'interest-based lending',
+        monetizationMethod: 'ONE_TIME_PURCHASE',
+        halalStatus: 'HALAL',
+      },
+    });
+    withFakeDb(risky);
+    const outcome = await executeFactoryJob('PRODUCT_TEST', { productId: 'prod-1' }, {
+      expectedOpportunityId: 'opp-1',
+      lookupClearance: async () => false,
+    });
+    assert.equal(outcome.status, 'HUMAN_REVIEW');
+    assert.match(outcome.error ?? '', /compliance gate/i);
+    withFakeDb(fakeProduct());
+  });
+
+  it('refuses factory execution when the product link changes after runner preflight', async () => {
+    withFakeDb(fakeProduct());
+    const outcome = await executeFactoryJob('PRODUCT_TEST', { productId: 'prod-1' }, {
+      expectedOpportunityId: 'opp-from-preflight',
+    });
+    assert.equal(outcome.status, 'HUMAN_REVIEW');
+    assert.match(outcome.error ?? '', /link changed after preflight/i);
   });
 
   it('maps halal BLOCKED above everything else in the status mapper', () => {
