@@ -503,6 +503,11 @@ async function executeFactoryJobViaRunner(
     : executeFactoryJob(jobType, payload, {
         ...(options.factory ?? {}),
         expectedOpportunityId: opportunity?.id,
+        lookupClearance: options.factory?.lookupClearance ?? (async (id, contentHash) =>
+          Boolean(await db.halalReview?.findFirst({
+            where: { opportunityId: id, toStatus: 'HALAL', contentHash },
+            select: { id: true },
+          }))),
       }));
 
   const status = mapFactoryOutcomeToStatus(outcome, opportunity?.halalStatus === 'NOT_ALLOWED');
