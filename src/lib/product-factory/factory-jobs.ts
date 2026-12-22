@@ -219,8 +219,8 @@ export async function executeFactoryJob(
   // Re-read and screen the product-linked opportunity at the factory action boundary.
   // Job Runner's preflight is not sufficient: the product may have been relinked or
   // the opportunity content may have changed before this second read.
-  if (!product.opportunityId || !product.opportunity) {
-    return { status: 'HUMAN_REVIEW', summary: null, error: 'Paused: product has no verifiable linked opportunity. No factory action performed.' };
+  if (!product.opportunityId || !product.opportunity || product.opportunity.id !== product.opportunityId) {
+    return { status: 'HUMAN_REVIEW', summary: null, error: 'Paused: product has no consistent, verifiable linked opportunity. No factory action performed.' };
   }
   if (options.expectedOpportunityId && product.opportunityId !== options.expectedOpportunityId) {
     return { status: 'HUMAN_REVIEW', summary: null, error: 'Paused: product opportunity link changed after preflight. No factory action performed.' };
