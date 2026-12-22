@@ -148,6 +148,27 @@ describe('factory jobs: input validation and gates', () => {
     assert.match(outcome.error ?? '', /link changed after preflight/i);
   });
 
+  it('refuses an inconsistent product foreign key and loaded opportunity relation', async () => {
+    const inconsistent = fakeProduct({
+      opportunityId: 'opp-1',
+      opportunity: {
+        id: 'opp-other',
+        title: 'LedgerLite bookkeeping planner',
+        problemSolved: 'Manual bookkeeping is slow',
+        targetAudience: 'indie developers',
+        category: 'education',
+        businessModel: 'Direct Sales',
+        monetizationMethod: 'ONE_TIME_PURCHASE',
+        halalStatus: 'HALAL',
+      },
+    });
+    withFakeDb(inconsistent);
+    const outcome = await executeFactoryJob('PRODUCT_TEST', { productId: 'prod-1' });
+    assert.equal(outcome.status, 'HUMAN_REVIEW');
+    assert.match(outcome.error ?? '', /consistent, verifiable linked opportunity/i);
+    withFakeDb(fakeProduct());
+  });
+
   it('maps halal BLOCKED above everything else in the status mapper', () => {
     assert.equal(
       mapFactoryOutcomeToStatus({ status: 'SUCCEEDED', summary: null }, true),
