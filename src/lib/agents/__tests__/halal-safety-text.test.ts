@@ -97,6 +97,7 @@ describe('halal safety text extraction', () => {
     assert.equal(screenAgentPayload({ marketCategory: 'education', category: 'finance' }).status, 'REVIEW_REQUIRED');
     assert.equal(screenAgentPayload({ marketCategory: 'education', category: 'gambling' }).status, 'NOT_ALLOWED');
     assert.equal(screenAgentPayload({ marketCategory: 'gambling', category: 'education' }).status, 'NOT_ALLOWED');
+    assert.equal(screenAgentPayload({ marketCategory: 'finance', category: 'gambling' }).status, 'NOT_ALLOWED');
   });
 
   it('screens the action field before provider dispatch', () => {
