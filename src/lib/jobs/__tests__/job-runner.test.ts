@@ -536,3 +536,31 @@ describe('transient halal evidence dependency recovery', () => {
     assert.equal(lookups, 2, 'the safety evidence dependency is rechecked');
   });
 });
+
+
+describe('factory boundary safety evidence forwarding', () => {
+  it('forwards the exact opportunity ID and clearance lookup to factory execution', async () => {
+    const { db } = fakeDb();
+    db.halalReview = { async findFirst() { return { id: 'clearance-1' }; } };
+    let expectedOpportunityId: string | undefined;
+    let hasClearanceLookup = false;
+
+    const outcome = await runJob(
+      'PRODUCT_TEST',
+      { productId: 'product-linked' },
+      'factory-clearance-forwarding',
+      {
+        db,
+        executeFactoryJob: async (_jobType, _payload, factoryOptions) => {
+          expectedOpportunityId = factoryOptions?.expectedOpportunityId;
+          hasClearanceLookup = typeof factoryOptions?.lookupClearance === 'function';
+          return { status: 'SUCCEEDED', summary: null };
+        },
+      },
+    );
+
+    assert.equal(outcome.status, 'SUCCEEDED');
+    assert.equal(expectedOpportunityId, 'opp-product-linked');
+    assert.equal(hasClearanceLookup, true);
+  });
+});
