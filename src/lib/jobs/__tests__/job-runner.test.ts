@@ -490,3 +490,49 @@ describe('unknown job type (Phase 4.5.2)', () => {
     assert.equal(isJobType('OPPORTUNITY_PIPELINE'), true);
   });
 });
+
+
+describe('transient halal evidence dependency recovery', () => {
+  it('rechecks safety evidence for the same idempotency key after a lookup failure', async () => {
+    const { db, rows } = fakeDb({
+      opportunity: {
+        id: 'opp-clearance',
+        title: 'Educational planner',
+        problemSolved: 'Help students organize lessons',
+        targetAudience: 'Students',
+        category: 'finance',
+        businessModel: 'Direct Sales',
+        monetizationMethod: 'ONE_TIME_PURCHASE',
+        halalStatus: 'HALAL',
+      },
+    });
+    let lookups = 0;
+    db.halalReview = {
+      async findFirst() {
+        lookups += 1;
+        if (lookups === 1) throw new Error('clearance store unavailable');
+        return { id: 'clearance-1' };
+      },
+    };
+
+    const first = await runJob(
+      'RESEARCH',
+      { researchObjective: 'Research student planner demand', opportunityId: 'opp-clearance' },
+      'same-correlation',
+      { db, executeAgentJob: okAgent() },
+    );
+    assert.equal(first.status, 'FAILED');
+    assert.match(first.error ?? '', /SAFETY_CHECK_UNAVAILABLE/);
+    assert.equal(rows.length, 1);
+
+    const second = await runJob(
+      'RESEARCH',
+      { researchObjective: 'Research student planner demand', opportunityId: 'opp-clearance' },
+      'same-correlation',
+      { db, executeAgentJob: okAgent() },
+    );
+    assert.equal(second.status, 'SUCCEEDED');
+    assert.equal(rows.length, 1, 'the existing idempotency row is resumed, not duplicated');
+    assert.equal(lookups, 2, 'the safety evidence dependency is rechecked');
+  });
+});
