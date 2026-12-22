@@ -98,7 +98,16 @@ describe('factory jobs: input validation and gates', () => {
   });
 
   it('blocks every factory action for NOT_ALLOWED opportunities (no provider calls)', async () => {
-    withFakeDb(fakeProduct({ opportunity: { halalStatus: 'NOT_ALLOWED' } }));
+    withFakeDb(fakeProduct({ opportunity: {
+      id: 'opp-1',
+      title: 'LedgerLite bookkeeping planner',
+      problemSolved: 'Manual bookkeeping is slow',
+      targetAudience: 'indie developers',
+      category: 'education',
+      businessModel: 'Direct Sales',
+      monetizationMethod: 'ONE_TIME_PURCHASE',
+      halalStatus: 'NOT_ALLOWED',
+    } }));
     const outcome = await executeFactoryJob('PRODUCT_PUBLISH', {
       productId: 'prod-1',
       // A real approval does not override the halal gate.
@@ -110,7 +119,16 @@ describe('factory jobs: input validation and gates', () => {
   });
 
   it('routes REVIEW_REQUIRED to HUMAN_REVIEW before any factory work', async () => {
-    withFakeDb(fakeProduct({ opportunity: { halalStatus: 'REVIEW_REQUIRED' } }));
+    withFakeDb(fakeProduct({ opportunity: {
+      id: 'opp-1',
+      title: 'LedgerLite bookkeeping planner',
+      problemSolved: 'Manual bookkeeping is slow',
+      targetAudience: 'indie developers',
+      category: 'education',
+      businessModel: 'Direct Sales',
+      monetizationMethod: 'ONE_TIME_PURCHASE',
+      halalStatus: 'REVIEW_REQUIRED',
+    } }));
     const outcome = await executeFactoryJob('PRODUCT_TEST', { productId: 'prod-1' });
     assert.equal(outcome.status, 'HUMAN_REVIEW');
     withFakeDb(fakeProduct());
