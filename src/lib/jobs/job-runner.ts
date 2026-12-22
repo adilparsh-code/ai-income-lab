@@ -326,37 +326,55 @@ export async function runJob(
       error: String(error).slice(0, 150),
     });
   }
-  if (existing && !isTerminal(existing.status)) {
+  const retryableSafetyFailure = existing?.status === 'FAILED'
+    && existing.error?.startsWith('SAFETY_CHECK_UNAVAILABLE:') === true;
+  if (existing && !isTerminal(existing.status) && !retryableSafetyFailure) {
     // Already queued/running: report it without re-executing.
     return toOutcome(existing, true);
   }
-  if (existing && isTerminal(existing.status)) {
+  if (existing && isTerminal(existing.status) && !retryableSafetyFailure) {
     // Completed work: return the recorded outcome (idempotent re-read).
     return toOutcome(existing, true);
   }
 
-  // 3. Create the QUEUED row, then transition to RUNNING (durable state).
+  // 3. Create the QUEUED row, or reopen the same idempotency record after a
+  // transient safety-evidence dependency failure. Other terminal outcomes
+  // remain immutable and idempotent.
   let row: JobRunRow;
   try {
-    row = await db.jobRun.create({
-      data: {
-        jobType,
-        status: 'QUEUED',
-        correlationId: corr,
-        idempotencyKey,
-        opportunityId: typeof payload.opportunityId === 'string' ? payload.opportunityId : null,
-        agentType: jobType in JOB_TYPE_TO_AGENT ? JOB_TYPE_TO_AGENT[jobType as keyof typeof JOB_TYPE_TO_AGENT] : null,
-        input: JSON.stringify(payload),
-        output: null,
-        resultRef: null,
-        error: null,
-        retryCount: Math.max(0, Math.min(MAX_RETRIES, options.retryCount ?? 0)),
-        executionMode: null,
-        startedAt: null,
-        completedAt: null,
-      },
-    });
-    row = await db.jobRun.update({ where: { id: row.id }, data: { status: 'RUNNING', startedAt: new Date() } });
+    if (retryableSafetyFailure && existing) {
+      row = await db.jobRun.update({
+        where: { id: existing.id },
+        data: {
+          status: 'RUNNING',
+          startedAt: new Date(),
+          completedAt: null,
+          error: null,
+          output: null,
+          resultRef: null,
+        },
+      });
+    } else {
+      row = await db.jobRun.create({
+        data: {
+          jobType,
+          status: 'QUEUED',
+          correlationId: corr,
+          idempotencyKey,
+          opportunityId: typeof payload.opportunityId === 'string' ? payload.opportunityId : null,
+          agentType: jobType in JOB_TYPE_TO_AGENT ? JOB_TYPE_TO_AGENT[jobType as keyof typeof JOB_TYPE_TO_AGENT] : null,
+          input: JSON.stringify(payload),
+          output: null,
+          resultRef: null,
+          error: null,
+          retryCount: Math.max(0, Math.min(MAX_RETRIES, options.retryCount ?? 0)),
+          executionMode: null,
+          startedAt: null,
+          completedAt: null,
+        },
+      });
+      row = await db.jobRun.update({ where: { id: row.id }, data: { status: 'RUNNING', startedAt: new Date() } });
+    }
   } catch (error) {
     logger.error('Job row creation failed; job not executed', error, { jobType });
     return finishWithoutRow(jobType, corr, idempotencyKey, 'FAILED',
@@ -440,6 +458,12 @@ export async function runJob(
       })),
     });
     if (!linkedDecision.allowed) {
+      if (linkedDecision.lookupFailed) {
+        return finishRow(db, row, 'FAILED', null,
+          'SAFETY_CHECK_UNAVAILABLE: ' + linkedDecision.reasons.join('; ')
+            + ' No factory, agent, or AI provider was invoked. Retrying the same correlation ID will re-check safety evidence.',
+          null, row.retryCount);
+      }
       const status = linkedDecision.status === 'NOT_ALLOWED' ? 'BLOCKED' : 'HUMAN_REVIEW';
       return finishRow(db, row, status, null,
         'Paused by linked opportunity compliance gate: ' + linkedDecision.reasons.join('; ') + ' No factory, agent, or AI provider was invoked.',
