@@ -384,7 +384,7 @@ export async function runJob(
           category: true, businessModel: true, monetizationMethod: true, halalStatus: true,
         } } },
       });
-      if (!product || !product.opportunityId || !product.opportunity) {
+      if (!product || !product.opportunityId || !product.opportunity || product.opportunity.id !== product.opportunityId) {
         return finishRow(db, row, 'HUMAN_REVIEW', null,
           'Factory product has no verifiable linked opportunity. No factory/provider action was performed.', null, row.retryCount);
       }
