@@ -90,10 +90,16 @@ describe('factory jobs: input validation and gates', () => {
   });
 
   it('holds factory actions when the linked verdict is missing or unrecognised', async () => {
-    for (const opportunity of [null, { halalStatus: 'PENDING_REVIEW' }]) {
+    for (const opportunity of [
+      null,
+      { ...fakeProduct().opportunity!, halalStatus: 'PENDING_REVIEW' },
+    ]) {
       withFakeDb(fakeProduct({ opportunity }));
       const outcome = await executeFactoryJob('PRODUCT_TEST', { productId: 'prod-1' });
       assert.equal(outcome.status, 'HUMAN_REVIEW');
+      if (opportunity) {
+        assert.match(outcome.error ?? '', /no recognized halal verdict/);
+      }
     }
   });
 
