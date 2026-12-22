@@ -96,18 +96,21 @@ export async function evaluateHalalExecution(
     }
   }
 
-  // Screen persisted opportunity fields independently from caller overrides.
-  // Overrides may add context, but must never erase risk already stored on the linked record.
+  // Screen persisted opportunity evidence separately from caller context. A
+  // clearance is scoped to the persisted record hash and must never authorize
+  // an action/request string that was not part of the human review.
   const screeningInputs = opportunity
     ? [
         {
-          description: [input.description, opportunity.problemSolved, opportunity.targetAudience, opportunity.title].filter(Boolean).join(' '),
+          objective: [opportunity.title, opportunity.problemSolved, opportunity.targetAudience ?? ''].join(' '),
+          description: [opportunity.title, opportunity.problemSolved, opportunity.targetAudience ?? ''].join(' '),
           category: opportunity.category,
           businessModel: opportunity.businessModel,
           monetizationMethod: opportunity.monetizationMethod,
-          extraText: input.extraText,
+          extraText: '',
         },
         {
+          objective: input.objective,
           description: input.description ?? '',
           category: input.category ?? '',
           businessModel: input.businessModel ?? '',
@@ -116,6 +119,7 @@ export async function evaluateHalalExecution(
         },
       ]
     : [{
+        objective: input.objective,
         description: input.description ?? '',
         category: input.category ?? '',
         businessModel: input.businessModel ?? '',
@@ -123,52 +127,64 @@ export async function evaluateHalalExecution(
         extraText: input.extraText ?? '',
       }];
 
+  let persistedReviewRequired = false;
+  let callerReviewRequired = false;
   for (const [index, screeningInput] of screeningInputs.entries()) {
     const result = screenForHalalCompliance(
-      input.objective,
+      screeningInput.objective,
       screeningInput.description,
       screeningInput.category,
       screeningInput.businessModel,
       screeningInput.monetizationMethod,
-      screeningInput.extraText ?? '',
+      screeningInput.extraText,
     );
     reasons.push(...result.reasons);
 
+    // Hard prohibitions must win across every pass, even if an earlier pass
+    // returned REVIEW_REQUIRED.
     if (result.status === 'NOT_ALLOWED') {
       return { allowed: false, status: 'NOT_ALLOWED', reasons };
     }
     if (result.status === 'REVIEW_REQUIRED') {
-      // Only the persisted-record pass may use an audited clearance, and only
-      // for the exact content hash reviewed by a human. Caller overrides never
-      // inherit that clearance.
-      if (index === 0 && opportunity && input.opportunityId) {
-        try {
-          const contentHash = halalContentHash({
-            title: opportunity.title,
-            problemSolved: opportunity.problemSolved,
-            category: opportunity.category,
-            businessModel: opportunity.businessModel,
-            monetizationMethod: opportunity.monetizationMethod,
-            targetAudience: opportunity.targetAudience ?? '',
-          });
-          const cleared = input.lookupClearance
-            ? await input.lookupClearance(input.opportunityId, contentHash)
-            : Boolean(await db.halalReview.findFirst({
-                where: { opportunityId: input.opportunityId, toStatus: 'HALAL', contentHash },
-                select: { id: true },
-              }));
-          if (cleared) continue;
-        } catch {
-          return {
-            allowed: false,
-            status: 'REVIEW_REQUIRED',
-            lookupFailed: true,
-            reasons: ['Human clearance could not be verified; execution is held.'],
-          };
-        }
-      }
-      return { allowed: false, status: 'REVIEW_REQUIRED', reasons };
+      if (index === 0 && opportunity) persistedReviewRequired = true;
+      else callerReviewRequired = true;
     }
+  }
+
+  if (persistedReviewRequired && opportunity && input.opportunityId) {
+    try {
+      const contentHash = halalContentHash({
+        title: opportunity.title,
+        problemSolved: opportunity.problemSolved,
+        category: opportunity.category,
+        businessModel: opportunity.businessModel,
+        monetizationMethod: opportunity.monetizationMethod,
+        targetAudience: opportunity.targetAudience ?? '',
+      });
+      const cleared = input.lookupClearance
+        ? await input.lookupClearance(input.opportunityId, contentHash)
+        : Boolean(await db.halalReview.findFirst({
+            where: { opportunityId: input.opportunityId, toStatus: 'HALAL', contentHash },
+            select: { id: true },
+          }));
+      if (!cleared) {
+        return { allowed: false, status: 'REVIEW_REQUIRED', reasons };
+      }
+    } catch {
+      return {
+        allowed: false,
+        status: 'REVIEW_REQUIRED',
+        lookupFailed: true,
+        reasons: ['Human clearance could not be verified; execution is held.'],
+      };
+    }
+  } else if (persistedReviewRequired) {
+    return { allowed: false, status: 'REVIEW_REQUIRED', reasons };
+  }
+
+  // Caller context is never waived by persisted-opportunity clearance.
+  if (callerReviewRequired) {
+    return { allowed: false, status: 'REVIEW_REQUIRED', reasons };
   }
   return { allowed: true, status: 'HALAL', reasons };
 }
