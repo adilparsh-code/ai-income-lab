@@ -290,7 +290,7 @@ export interface RunJobOptions {
     aiTotals?: Record<string, unknown>;
   }>;
   /** Test seam: execute a factory job without touching provider boundaries. */
-  executeFactoryJob?: (jobType: string, payload: JobPayload) => Promise<FactoryJobOutcome>;
+  executeFactoryJob?: (jobType: string, payload: JobPayload, factoryOptions?: FactoryJobOptions) => Promise<FactoryJobOutcome>;
   /**
    * Factory execution options (deployment/publishing providers, persistence
    * seam). Ignored for non-factory job types.
@@ -522,17 +522,18 @@ async function executeFactoryJobViaRunner(
   opportunity: JobOpportunityRow | null,
   options: RunJobOptions,
 ): Promise<JobOutcome> {
+  const factoryOptions: FactoryJobOptions = {
+    ...(options.factory ?? {}),
+    expectedOpportunityId: opportunity?.id,
+    lookupClearance: options.factory?.lookupClearance ?? (async (id, contentHash) =>
+      Boolean(await db.halalReview?.findFirst({
+        where: { opportunityId: id, toStatus: 'HALAL', contentHash },
+        select: { id: true },
+      }))),
+  };
   const outcome = await (options.executeFactoryJob
-    ? options.executeFactoryJob(jobType, payload)
-    : executeFactoryJob(jobType, payload, {
-        ...(options.factory ?? {}),
-        expectedOpportunityId: opportunity?.id,
-        lookupClearance: options.factory?.lookupClearance ?? (async (id, contentHash) =>
-          Boolean(await db.halalReview?.findFirst({
-            where: { opportunityId: id, toStatus: 'HALAL', contentHash },
-            select: { id: true },
-          }))),
-      }));
+    ? options.executeFactoryJob(jobType, payload, factoryOptions)
+    : executeFactoryJob(jobType, payload, factoryOptions));
 
   const status = mapFactoryOutcomeToStatus(outcome, opportunity?.halalStatus === 'NOT_ALLOWED');
   const executionMode: JobExecutionMode = 'MOCKED'; // deterministic ops; no AI, no network claims
