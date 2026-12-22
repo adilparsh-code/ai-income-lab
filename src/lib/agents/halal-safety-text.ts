@@ -123,6 +123,7 @@ export function screenAgentRequest(request: AgentRequest): AgentSafetyDecision {
     ? collected.categories
     : ['Digital Products'];
 
+  let reviewReasons: string[] | null = null;
   for (const category of categories) {
     const result = screenForHalalCompliance(
       collected.text,
@@ -131,11 +132,17 @@ export function screenAgentRequest(request: AgentRequest): AgentSafetyDecision {
       'Direct Sales',
       'ONE_TIME_PURCHASE',
     );
-    if (result.status !== 'HALAL') {
-      return { status: result.status, reasons: result.reasons };
+    // A prohibited category always wins, regardless of alias ordering.
+    if (result.status === 'NOT_ALLOWED') {
+      return { status: 'NOT_ALLOWED', reasons: result.reasons };
+    }
+    if (result.status === 'REVIEW_REQUIRED') {
+      reviewReasons ??= result.reasons;
     }
   }
-  return { status: 'HALAL', reasons: [] };
+  return reviewReasons
+    ? { status: 'REVIEW_REQUIRED', reasons: reviewReasons }
+    : { status: 'HALAL', reasons: [] };
 }
 
 /** Same bounded allowlist used by AgentRegistry and Job Runner. */
