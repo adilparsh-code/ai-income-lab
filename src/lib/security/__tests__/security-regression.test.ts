@@ -347,6 +347,35 @@ describe('guard chain: fail-closed auth, durable rate limits, body caps', () => 
     assert.equal(second.allowed, true);
   });
 
+      },
+    });
+
+    try {
+      const verdict = await guard.enforceRateLimit({
+        surface: 'test:storage-failure',
+        identity: 'ip-storage-failure',
+        max: 3,
+        windowSeconds: 60,
+      });
+      assert.equal(verdict.allowed, false);
+      if (!verdict.allowed) {
+        assert.equal(verdict.unavailable, true);
+        assert.equal(verdict.retryAfterSeconds, 60);
+      }
+      assert.equal(attempts, 2, 'one retry is allowed for a transient unique-key race');
+    } finally {
+      guard.__setRateLimitStoreForTests(null);
+    }
+  });
+
+  it('rejects oversized request bodies with 413', async () => {
+    const guard = await importGuard();
+    const big = JSON.stringify({ data: 'x'.repeat(200_000) });
+    const verdict = await guard.readJsonBody(makeRequest({ body: big, contentType: 'application/json' }), { surface: 'test:body' });
+    assert.equal(verdict.ok, false);
+    if (!verdict.ok) assert.equal(verdict.status, 413);
+  });
+
   it('rejects oversized request bodies with 413', async () => {
     const guard = await importGuard();
     const big = JSON.stringify({ data: 'x'.repeat(200_000) });
