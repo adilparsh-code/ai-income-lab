@@ -347,6 +347,14 @@ describe('guard chain: fail-closed auth, durable rate limits, body caps', () => 
     assert.equal(second.allowed, true);
   });
 
+
+  it('fails closed when the rate-limit counter remains unavailable', async () => {
+    const guard = await importGuard();
+    let attempts = 0;
+    guard.__setRateLimitStoreForTests({
+      upsert: async () => {
+        attempts += 1;
+        throw new Error('simulated rate-limit storage failure');
       },
     });
 
@@ -366,14 +374,6 @@ describe('guard chain: fail-closed auth, durable rate limits, body caps', () => 
     } finally {
       guard.__setRateLimitStoreForTests(null);
     }
-  });
-
-  it('rejects oversized request bodies with 413', async () => {
-    const guard = await importGuard();
-    const big = JSON.stringify({ data: 'x'.repeat(200_000) });
-    const verdict = await guard.readJsonBody(makeRequest({ body: big, contentType: 'application/json' }), { surface: 'test:body' });
-    assert.equal(verdict.ok, false);
-    if (!verdict.ok) assert.equal(verdict.status, 413);
   });
 
   it('rejects oversized request bodies with 413', async () => {
