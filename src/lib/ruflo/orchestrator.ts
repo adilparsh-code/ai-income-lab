@@ -34,6 +34,7 @@ import {
   aggregateRunStatus,
   collectFindings,
   classifyRunProvenance,
+  hasUnavailableSafetyEvidence,
   type PipelineStage,
   type PipelineStepSummary,
   type PipelineRunStatus,
@@ -245,8 +246,7 @@ async function runAgentStep(
   // AgentRegistry exposes dependency failure on AgentResult itself (not only
   // inside output). Preserve it so the pipeline reports FAILED, never a
   // successful HUMAN_REVIEW, when safety evidence could not be verified.
-  const safetyCheckUnavailable = result.safetyCheckUnavailable === true
-    || resultOutput.safetyCheckUnavailable === true;
+  const safetyCheckUnavailable = hasUnavailableSafetyEvidence(result);
   const summary: PipelineStepSummary = {
     stage,
     executed: true,
