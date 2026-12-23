@@ -81,6 +81,23 @@ describe('factory jobs: input validation and gates', () => {
     assert.match(outcome.error ?? '', /productId is required/);
   });
 
+  it('fails as a safety dependency error when the factory-boundary product re-read is unavailable', async () => {
+    __setFactoryDbForTests({
+      product: {
+        async findUnique() { throw new Error('product/opportunity store unavailable'); },
+        async update() { return {}; },
+      },
+      revenue: { async findMany() { return []; } },
+    });
+    try {
+      const outcome = await executeFactoryJob('PRODUCT_TEST', { productId: 'prod-1' });
+      assert.equal(outcome.status, 'FAILED');
+      assert.match(outcome.error ?? '', /SAFETY_CHECK_UNAVAILABLE/);
+    } finally {
+      withFakeDb(fakeProduct());
+    }
+  });
+
   it('fails when the product does not exist', async () => {
     withFakeDb(null);
     const outcome = await executeFactoryJob('PRODUCT_TEST', { productId: 'ghost' });
