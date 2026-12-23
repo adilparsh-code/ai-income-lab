@@ -9,6 +9,7 @@ import {
   aggregateRunStatus,
   collectFindings,
   classifyRunProvenance,
+  hasUnavailableSafetyEvidence,
   type PipelineStepSummary,
 } from '../pipeline-logic';
 
@@ -28,6 +29,21 @@ function step(overrides: Partial<PipelineStepSummary> = {}): PipelineStepSummary
     ...overrides,
   };
 }
+
+describe('hasUnavailableSafetyEvidence', () => {
+  it('recognizes the top-level AgentRegistry failure flag', () => {
+    assert.equal(hasUnavailableSafetyEvidence({ safetyCheckUnavailable: true, output: {} }), true);
+  });
+
+  it('accepts the serialized output flag for compatibility', () => {
+    assert.equal(hasUnavailableSafetyEvidence({ output: { safetyCheckUnavailable: true } }), true);
+  });
+
+  it('does not classify an ordinary review decision as a dependency failure', () => {
+    assert.equal(hasUnavailableSafetyEvidence({ output: { humanReviewRequired: true } }), false);
+    assert.equal(hasUnavailableSafetyEvidence({}), false);
+  });
+});
 
 // ---------------------------------------------------------------------------
 // selectExperimentPlan
