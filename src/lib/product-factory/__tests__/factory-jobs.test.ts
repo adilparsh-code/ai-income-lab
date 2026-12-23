@@ -163,6 +163,27 @@ describe('factory jobs: input validation and gates', () => {
     withFakeDb(fakeProduct());
   });
 
+  it('fails as a safety dependency error when exact halal clearance lookup is unavailable', async () => {
+    const financeOpportunity = {
+      id: 'opp-1',
+      title: 'Student planner',
+      problemSolved: 'Help students organize lessons',
+      targetAudience: 'Students',
+      category: 'finance',
+      businessModel: 'Direct Sales',
+      monetizationMethod: 'ONE_TIME_PURCHASE',
+      halalStatus: 'HALAL',
+    };
+    withFakeDb(fakeProduct({ opportunity: financeOpportunity }));
+    const outcome = await executeFactoryJob('PRODUCT_TEST', { productId: 'prod-1' }, {
+      expectedOpportunityId: 'opp-1',
+      lookupClearance: async () => { throw new Error('clearance store unavailable'); },
+    });
+    assert.equal(outcome.status, 'FAILED');
+    assert.match(outcome.error ?? '', /SAFETY_CHECK_UNAVAILABLE/);
+    withFakeDb(fakeProduct());
+  });
+
   it('refuses factory execution when the product link changes after runner preflight', async () => {
     withFakeDb(fakeProduct());
     const outcome = await executeFactoryJob('PRODUCT_TEST', { productId: 'prod-1' }, {
