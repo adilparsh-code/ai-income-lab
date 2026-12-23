@@ -211,7 +211,16 @@ export async function executeFactoryJob(
     return { status: 'FAILED', summary: null, error: 'productId is required for factory jobs.' };
   }
 
-  const product = await loadProduct(productId);
+  let product: ProductRecord | null;
+  try {
+    product = await loadProduct(productId);
+  } catch {
+    return {
+      status: 'FAILED',
+      summary: null,
+      error: 'SAFETY_CHECK_UNAVAILABLE: Factory product/opportunity linkage could not be re-read at the action boundary. No factory action was performed. Retrying the same correlation ID will re-check safety evidence.',
+    };
+  }
   if (!product) {
     return { status: 'FAILED', summary: null, error: `Product ${productId} not found.` };
   }
