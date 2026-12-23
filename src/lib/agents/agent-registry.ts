@@ -67,15 +67,31 @@ class AgentRegistry {
     const opportunityId = topLevelId ?? nestedId;
     if (!opportunityId) return null;
 
-    const verdict = await evaluateHalalExecution({
-      objective: request.action,
-      description: nonBlankString(input.description),
-      category: nonBlankString(input.marketCategory) ?? nonBlankString(input.category),
-      businessModel: nonBlankString(input.businessModel),
-      monetizationMethod: nonBlankString(input.monetizationPreference)
-        ?? nonBlankString(input.monetizationMethod),
-      opportunityId,
-    });
+    let verdict: Awaited<ReturnType<typeof evaluateHalalExecution>>;
+    try {
+      verdict = await evaluateHalalExecution({
+        objective: request.action,
+        description: nonBlankString(input.description),
+        category: nonBlankString(input.marketCategory) ?? nonBlankString(input.category),
+        businessModel: nonBlankString(input.businessModel),
+        monetizationMethod: nonBlankString(input.monetizationPreference)
+          ?? nonBlankString(input.monetizationMethod),
+        opportunityId,
+      });
+    } catch (error) {
+      // Any unexpected failure in the authoritative linked-opportunity gate
+      // is a dependency failure, never a normal review outcome or permission
+      // to continue to agent/provider execution.
+      return {
+        success: false,
+        output: {},
+        reasoning: `Linked opportunity safety verification failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        evidenceType: 'AI_INFERENCE',
+        error: 'HALAL_REVIEW_REQUIRED',
+        safetyCheckUnavailable: true,
+        executionTime: 0,
+      };
+    }
 
     if (verdict.allowed) return null;
     return {
