@@ -15,6 +15,7 @@ interface AgentResultLike {
   fallbackUsed?: boolean;
   executionTime: number;
   error?: string;
+  safetyCheckUnavailable?: boolean;
   output?: unknown;
 }
 
@@ -296,6 +297,52 @@ describe('halal gating (Phase 4.5.2)', () => {
       if (override.productLookupError) assert.match(outcome.error ?? '', /SAFETY_CHECK_UNAVAILABLE/);
       assert.equal(factoryCalls, 0);
     }
+  });
+
+  it('retries a transient AgentRegistry safety re-check failure on the same correlation ID', async () => {
+    const { db, rows } = fakeDb({
+      opportunity: {
+        id: 'opp-registry-recheck', title: 'Student planner',
+        problemSolved: 'Organize lessons', targetAudience: 'Students',
+        category: 'Digital Products', businessModel: 'Direct Sales',
+        monetizationMethod: 'ONE_TIME_PURCHASE', halalStatus: 'HALAL',
+      },
+    });
+    let executorCalls = 0;
+    const executeAgentJob: AgentExecutor = async () => {
+      executorCalls += 1;
+      if (executorCalls === 1) {
+        return {
+          success: false,
+          reasoning: 'Safety record could not be re-verified',
+          evidenceType: 'AI_INFERENCE',
+          error: 'HALAL_REVIEW_REQUIRED',
+          safetyCheckUnavailable: true,
+          executionTime: 0,
+        };
+      }
+      return await okAgent()('RESEARCH', {});
+    };
+
+    const first = await runJob(
+      'RESEARCH',
+      { researchObjective: 'Research student planner demand', opportunityId: 'opp-registry-recheck' },
+      'registry-recheck-retry',
+      { db, executeAgentJob },
+    );
+    assert.equal(first.status, 'FAILED');
+    assert.match(first.error ?? '', /SAFETY_CHECK_UNAVAILABLE/);
+    assert.equal(rows.length, 1);
+
+    const second = await runJob(
+      'RESEARCH',
+      { researchObjective: 'Research student planner demand', opportunityId: 'opp-registry-recheck' },
+      'registry-recheck-retry',
+      { db, executeAgentJob },
+    );
+    assert.equal(second.status, 'SUCCEEDED');
+    assert.equal(rows.length, 1);
+    assert.equal(executorCalls, 2);
   });
 
   it('retries a transient opportunity preflight lookup failure on the same correlation ID', async () => {
