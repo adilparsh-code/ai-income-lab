@@ -1122,6 +1122,7 @@ async function defaultAgentExecutor(
   fallbackUsed?: boolean;
   executionTime: number;
   error?: string;
+  safetyCheckUnavailable?: boolean;
   output?: unknown;
 }> {
   const agentType = JOB_TYPE_TO_AGENT[jobType as keyof typeof JOB_TYPE_TO_AGENT];
@@ -1139,6 +1140,7 @@ async function defaultAgentExecutor(
     fallbackUsed: result.fallbackUsed,
     executionTime: result.executionTime,
     error: result.error,
+    safetyCheckUnavailable: result.safetyCheckUnavailable,
     output: result.output,
   };
 }
