@@ -233,6 +233,13 @@ export async function executeFactoryJob(
     ...(options.lookupClearance ? { lookupClearance: options.lookupClearance } : {}),
   });
   if (!halalDecision.allowed) {
+    if (halalDecision.lookupFailed) {
+      return {
+        status: 'FAILED',
+        summary: null,
+        error: `SAFETY_CHECK_UNAVAILABLE: Factory opportunity clearance could not be verified. ${halalDecision.reasons.join('; ')}`,
+      };
+    }
     const status = halalDecision.status === 'NOT_ALLOWED' ? 'BLOCKED' : 'HUMAN_REVIEW';
     return { status, summary: null, error: `Paused by factory opportunity compliance gate: ${halalDecision.reasons.join('; ')}` };
   }
