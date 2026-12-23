@@ -70,6 +70,15 @@ export const PIPELINE_STAGE_META: Record<PipelineStage, PipelineStageMeta> = {
 
 export type PipelineRunStatus = 'COMPLETED' | 'PARTIAL' | 'BLOCKED' | 'HUMAN_REVIEW' | 'FAILED';
 
+/** Detect a failed safety-evidence dependency from AgentRegistry's result envelope. */
+export function hasUnavailableSafetyEvidence(result: { safetyCheckUnavailable?: boolean; output?: unknown }): boolean {
+  if (result.safetyCheckUnavailable === true) return true;
+  return typeof result.output === 'object'
+    && result.output !== null
+    && !Array.isArray(result.output)
+    && (result.output as Record<string, unknown>).safetyCheckUnavailable === true;
+}
+
 // ---------------------------------------------------------------------------
 // Experiment plan selection (deterministic, from Validation Agent output)
 // ---------------------------------------------------------------------------

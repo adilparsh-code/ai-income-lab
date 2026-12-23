@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { agentRegistry } from '@/lib/agents/agent-registry';
 import { AgentRequest, AgentType } from '@/lib/agents/types';
 import { logger } from '@/lib/server-log';
+import { db } from '@/lib/db';
+
 import { guardBrowserOrOperator, readJsonBody } from '@/lib/security/guard';
 
 const VALID_AGENT_TYPES: AgentType[] = [
@@ -32,13 +34,25 @@ export async function POST(request: Request) {
   const body = bodyGuard.value;
 
   const raw = body;
+  const rawInput = isRecord(raw.input) ? raw.input : {};
+  const topLevelOpportunityId = typeof raw.opportunityId === 'string' && raw.opportunityId.trim().length > 0
+    ? raw.opportunityId.trim()
+    : undefined;
+  const nestedOpportunityId = typeof rawInput.opportunityId === 'string' && rawInput.opportunityId.trim().length > 0
+    ? rawInput.opportunityId.trim()
+    : undefined;
+  if (topLevelOpportunityId && nestedOpportunityId && topLevelOpportunityId !== nestedOpportunityId) {
+    return NextResponse.json(
+      { success: false, error: 'Conflicting opportunity identifiers; execution refused' },
+      { status: 400 },
+    );
+  }
+  const linkedOpportunityId = topLevelOpportunityId ?? nestedOpportunityId;
   const agentRequest: AgentRequest = {
     agentType: raw.agentType as AgentType,
     action: typeof raw.action === 'string' ? raw.action : '',
-    input: isRecord(raw.input) ? raw.input : {},
-    ...(typeof raw.opportunityId === 'string' && raw.opportunityId.length > 0
-      ? { opportunityId: raw.opportunityId }
-      : {}),
+    input: rawInput,
+    ...(linkedOpportunityId ? { opportunityId: linkedOpportunityId } : {}),
   };
 
   if (typeof agentRequest.agentType !== 'string' || !VALID_AGENT_TYPES.includes(agentRequest.agentType)) {
@@ -53,6 +67,42 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: false, error: 'action is required and must be a non-empty string' }, { status: 400 });
   }
 
+  // A direct API dispatch must enforce the persisted opportunity verdict too.
+  // Job Runner is not on this route, so linked verdicts are checked here before
+  // AgentRegistry (and therefore before any agent/provider boundary).
+  if (agentRequest.opportunityId) {
+    try {
+      const opportunity = await db.opportunity.findUnique({
+        where: { id: agentRequest.opportunityId },
+        select: { halalStatus: true },
+      });
+      if (!opportunity) {
+        return NextResponse.json(
+          { success: false, error: 'Linked opportunity was not found; execution refused' },
+          { status: 404 },
+        );
+      }
+      if (opportunity.halalStatus === 'NOT_ALLOWED') {
+        return NextResponse.json(
+          { success: false, error: 'HALAL_NOT_ALLOWED', status: 'BLOCKED' },
+          { status: 403 },
+        );
+      }
+      if (opportunity.halalStatus !== 'HALAL') {
+        return NextResponse.json(
+          { success: false, error: 'HALAL_REVIEW_REQUIRED', status: 'HUMAN_REVIEW' },
+          { status: 409 },
+        );
+      }
+    } catch (error) {
+      logger.error('Linked opportunity safety lookup failed; refusing agent dispatch', error);
+      return NextResponse.json(
+        { success: false, error: 'Opportunity safety status unavailable; execution refused' },
+        { status: 503 },
+      );
+    }
+  }
+
   logger.info('Agent execution started', {
     agentType: agentRequest.agentType,
     action: agentRequest.action,
@@ -63,6 +113,18 @@ export async function POST(request: Request) {
 
     if (!result.success && result.error === 'Agent not found') {
       return NextResponse.json(result, { status: 404 });
+    }
+    if (!result.success && result.safetyCheckUnavailable) {
+      return NextResponse.json(
+        { success: false, error: 'Opportunity safety status unavailable; execution refused' },
+        { status: 503 },
+      );
+    }
+    if (!result.success && result.error === 'HALAL_NOT_ALLOWED') {
+      return NextResponse.json({ ...result, status: 'BLOCKED' }, { status: 403 });
+    }
+    if (!result.success && result.error === 'HALAL_REVIEW_REQUIRED') {
+      return NextResponse.json({ ...result, status: 'HUMAN_REVIEW' }, { status: 409 });
     }
 
     return NextResponse.json(result);

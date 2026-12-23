@@ -42,6 +42,8 @@ export interface AgentResult {
   reasoning: string;
   evidenceType: EvidenceType;
   error?: string;
+  /** Execution was held because the halal verdict could not be read (service failure, not a review decision). */
+  safetyCheckUnavailable?: boolean;
   executionTime: number;
   // Phase 4.2.1: optional AI provider metadata. Absent for deterministic/mock
   // executions. Provider output is always classified as AI_INFERENCE — this
