@@ -242,7 +242,11 @@ async function runAgentStep(
   // validation agent also powers the deterministic EXPERIMENT planning), so
   // deriving the stage from the agent type would mislabel step summaries.
   const resultOutput = isRecord(result.output) ? result.output : {};
-  const safetyCheckUnavailable = resultOutput.safetyCheckUnavailable === true;
+  // AgentRegistry exposes dependency failure on AgentResult itself (not only
+  // inside output). Preserve it so the pipeline reports FAILED, never a
+  // successful HUMAN_REVIEW, when safety evidence could not be verified.
+  const safetyCheckUnavailable = result.safetyCheckUnavailable === true
+    || resultOutput.safetyCheckUnavailable === true;
   const summary: PipelineStepSummary = {
     stage,
     executed: true,
