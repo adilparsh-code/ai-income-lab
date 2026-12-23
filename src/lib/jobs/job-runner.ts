@@ -280,6 +280,7 @@ export interface RunJobOptions {
     fallbackUsed?: boolean;
     executionTime: number;
     error?: string;
+    safetyCheckUnavailable?: boolean;
     output?: unknown;
   }>;
   /** Test seam: execute the pipeline job without touching the orchestrator. */
@@ -856,6 +857,22 @@ async function executeSingleAgentJob(
 ): Promise<JobOutcome> {
   const executor = options.executeAgentJob ?? defaultAgentExecutor;
   const result = await executor(jobType, payload);
+
+  // AgentRegistry performs a second authoritative opportunity read. If that
+  // dependency is unavailable, do not mislabel it as a human-review decision;
+  // persist a retryable safety-check failure and never claim the job is paused
+  // for a reviewer to resolve.
+  if (result.safetyCheckUnavailable === true) {
+    return finishRow(
+      db,
+      row,
+      'FAILED',
+      null,
+      'SAFETY_CHECK_UNAVAILABLE: AgentRegistry could not re-verify linked opportunity safety evidence. No agent/provider action was performed. Retrying the same correlation ID will re-check safety evidence.',
+      null,
+      row.retryCount,
+    );
+  }
 
   const humanReview = opportunity?.halalStatus === 'REVIEW_REQUIRED'
     || result.error === 'HALAL_REVIEW_REQUIRED';
