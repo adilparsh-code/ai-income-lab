@@ -416,16 +416,18 @@ export async function runJob(
       logger.warn('Factory product/opportunity preflight failed; refusing dispatch', {
         error: String(error).slice(0, 150),
       });
-      return finishRow(db, row, 'HUMAN_REVIEW', null,
-        'Factory product opportunity could not be verified. No factory/provider action was performed.', null, row.retryCount);
+      return finishRow(db, row, 'FAILED', null,
+        'SAFETY_CHECK_UNAVAILABLE: Factory product opportunity could not be verified. No factory/provider action was performed. Retrying the same correlation ID will re-check safety evidence.',
+        null, row.retryCount);
     }
   } else if (opportunityId) {
     try {
       opportunity = await db.opportunity.findUnique({ where: { id: opportunityId } });
     } catch (error) {
       logger.warn('Job opportunity lookup failed; refusing dispatch', { error: String(error).slice(0, 150) });
-      return finishRow(db, row, 'HUMAN_REVIEW', null,
-        'Opportunity safety status could not be verified. No execution was performed.', null, row.retryCount);
+      return finishRow(db, row, 'FAILED', null,
+        'SAFETY_CHECK_UNAVAILABLE: Opportunity safety status could not be verified. No execution was performed. Retrying the same correlation ID will re-check safety evidence.',
+        null, row.retryCount);
     }
   }
 
