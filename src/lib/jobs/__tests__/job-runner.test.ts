@@ -25,15 +25,21 @@ function fakeDb(overrides: {
   opportunity?: Record<string, unknown> | null;
   product?: { opportunityId: string | null; opportunity: Record<string, unknown> | null } | null;
   productLookupError?: boolean;
+  opportunityLookupFailures?: number;
   existing?: JobRunRow | null;
 } = {}): { db: JobDb; rows: JobRunRow[]; recoveries: NewFailureRecordData[] } {
   const rows: JobRunRow[] = [];
   const recoveries: NewFailureRecordData[] = [];
   if (overrides.existing) rows.push(overrides.existing);
   let seq = 0;
+  let opportunityLookupFailures = overrides.opportunityLookupFailures ?? 0;
   const db: JobDb = {
     opportunity: {
       async findUnique({ where }) {
+        if (opportunityLookupFailures > 0) {
+          opportunityLookupFailures -= 1;
+          throw new Error('opportunity lookup failed');
+        }
         if (overrides.opportunity === null) return null;
         const opp = overrides.opportunity ?? {
           id: where.id, title: 'Test Opp', problemSolved: 'p', category: 'Digital Products',
@@ -286,9 +292,35 @@ describe('halal gating (Phase 4.5.2)', () => {
         db,
         executeFactoryJob: async () => { factoryCalls += 1; return { status: 'SUCCEEDED', summary: null }; },
       });
-      assert.equal(outcome.status, 'HUMAN_REVIEW');
+      assert.equal(outcome.status, override.productLookupError ? 'FAILED' : 'HUMAN_REVIEW');
+      if (override.productLookupError) assert.match(outcome.error ?? '', /SAFETY_CHECK_UNAVAILABLE/);
       assert.equal(factoryCalls, 0);
     }
+  });
+
+  it('retries a transient opportunity preflight lookup failure on the same correlation ID', async () => {
+    const { db, rows } = fakeDb({ opportunityLookupFailures: 1 });
+    let agentCalls = 0;
+    const first = await runJob(
+      'RESEARCH',
+      { researchObjective: 'Research student planner demand', opportunityId: 'opp-retry' },
+      'opportunity-preflight-retry',
+      { db, executeAgentJob: async () => { agentCalls += 1; return await okAgent()('RESEARCH', {}); } },
+    );
+    assert.equal(first.status, 'FAILED');
+    assert.match(first.error ?? '', /SAFETY_CHECK_UNAVAILABLE/);
+    assert.equal(agentCalls, 0);
+    assert.equal(rows.length, 1);
+
+    const second = await runJob(
+      'RESEARCH',
+      { researchObjective: 'Research student planner demand', opportunityId: 'opp-retry' },
+      'opportunity-preflight-retry',
+      { db, executeAgentJob: async () => { agentCalls += 1; return await okAgent()('RESEARCH', {}); } },
+    );
+    assert.equal(second.status, 'SUCCEEDED');
+    assert.equal(agentCalls, 1);
+    assert.equal(rows.length, 1);
   });
 
   it('holds linked factory jobs when the persisted verdict is unknown or stored fields require review', async () => {
