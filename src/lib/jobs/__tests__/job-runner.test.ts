@@ -334,6 +334,56 @@ describe('status mapping invariants (Phase 4.5.2)', () => {
   });
 });
 
+
+describe('pre-dispatch halal screening for string arrays (Phase 6B.2)', () => {
+  it('blocks prohibited terms in every relevant array without agent dispatch', async () => {
+    const inputs = [
+      { constraints: ['gambling casino site'] },
+      { validationConstraints: ['gambling casino site'] },
+      { keyAssumptions: ['gambling casino site'] },
+      { halalRequirements: ['gambling casino site'] },
+    ];
+    for (const [index, extra] of inputs.entries()) {
+      const { db } = fakeDb();
+      let agentCalls = 0;
+      const outcome = await runJob(
+        'RESEARCH',
+        { researchObjective: 'Research an educational planner', ...extra },
+        `array-block-${index}`,
+        { db, executeAgentJob: async () => { agentCalls += 1; throw new Error('must not dispatch'); } },
+      );
+      assert.equal(outcome.status, 'BLOCKED');
+      assert.equal(agentCalls, 0);
+    }
+  });
+
+  it('holds review-required terms in arrays before agent dispatch', async () => {
+    const { db } = fakeDb();
+    let agentCalls = 0;
+    const outcome = await runJob(
+      'RESEARCH',
+      { researchObjective: 'Research a service', constraints: ['interest-based finance'] },
+      'array-review',
+      { db, executeAgentJob: async () => { agentCalls += 1; throw new Error('must not dispatch'); } },
+    );
+    assert.equal(outcome.status, 'HUMAN_REVIEW');
+    assert.equal(agentCalls, 0);
+  });
+
+  it('allows clean allowlisted string arrays to reach the executor', async () => {
+    const { db } = fakeDb();
+    let agentCalls = 0;
+    const outcome = await runJob(
+      'RESEARCH',
+      { researchObjective: 'Research an educational planner', constraints: ['keep costs low'] },
+      'array-clean',
+      { db, executeAgentJob: async () => { agentCalls += 1; return await okAgent()('RESEARCH', {}); } },
+    );
+    assert.equal(outcome.status, 'SUCCEEDED');
+    assert.equal(agentCalls, 1);
+  });
+});
+
 describe('unknown job type (Phase 4.5.2)', () => {
   it('is rejected by the type guard', async () => {
     const { isJobType } = await import('../types');

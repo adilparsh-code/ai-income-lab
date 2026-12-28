@@ -1,0 +1,73 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { agentRegistry } from '../agent-registry';
+import type { AgentRequest, AgentResult } from '../types';
+
+describe('AgentRegistry final halal gate', () => {
+  const blockedRequests: AgentRequest[] = [
+    {
+      agentType: 'research',
+      action: 'run research',
+      input: { researchObjective: 'Research educational demand', geography: 'gambling' },
+    },
+    {
+      agentType: 'product',
+      action: 'build product',
+      input: { productObjective: 'Build a planner', constraints: ['gambling casino'] },
+    },
+    {
+      agentType: 'research',
+      action: 'run research',
+      input: { researchObjective: 'Research demand', constraints: ['interest-based finance'] },
+    },
+  ];
+
+  for (const request of blockedRequests) {
+    it(`refuses ${request.agentType} requests before agent.execute when content is unsafe`, async () => {
+      const agent = agentRegistry.getAgent(request.agentType);
+      assert.ok(agent);
+      const originalExecute = agent.execute.bind(agent);
+      let calls = 0;
+      agent.execute = async (): Promise<AgentResult> => {
+        calls += 1;
+        throw new Error('provider/agent dispatch must not occur');
+      };
+      try {
+        const result = await agentRegistry.executeAgent(request);
+        assert.equal(calls, 0);
+        assert.equal(result.success, false);
+        assert.ok(result.error === 'HALAL_NOT_ALLOWED' || result.error === 'HALAL_REVIEW_REQUIRED');
+      } finally {
+        agent.execute = originalExecute;
+      }
+    });
+  }
+
+  it('permits clean input to reach the agent boundary', async () => {
+    const agent = agentRegistry.getAgent('research');
+    assert.ok(agent);
+    const originalExecute = agent.execute.bind(agent);
+    let calls = 0;
+    agent.execute = async (): Promise<AgentResult> => {
+      calls += 1;
+      return {
+        success: true,
+        output: {},
+        reasoning: 'deterministic test seam',
+        evidenceType: 'AI_INFERENCE',
+        executionTime: 0,
+      };
+    };
+    try {
+      const result = await agentRegistry.executeAgent({
+        agentType: 'research',
+        action: 'run research',
+        input: { researchObjective: 'Research demand for educational planners' },
+      });
+      assert.equal(calls, 1);
+      assert.equal(result.success, true);
+    } finally {
+      agent.execute = originalExecute;
+    }
+  });
+});
