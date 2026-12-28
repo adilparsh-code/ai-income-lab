@@ -5,6 +5,7 @@ import { ValidationAgent } from './validation-agent';
 import { ProductAgent } from './product-agent';
 import { AnalyticsAgent } from './analytics-agent';
 import { BusinessManagerAgent } from './business-manager-agent';
+import { screenAgentRequest } from './halal-safety-text';
 
 class AgentRegistry {
   private agents: Map<AgentType, BaseAgent> = new Map();
@@ -35,6 +36,19 @@ class AgentRegistry {
   }
 
   async executeAgent(request: AgentRequest): Promise<AgentResult> {
+    // Final defence-in-depth gate: it must run before agent.execute/provider access.
+    const safety = screenAgentRequest(request);
+    if (safety.status !== 'HALAL') {
+      return {
+        success: false,
+        output: {},
+        reasoning: safety.reasons.join('; '),
+        evidenceType: 'AI_INFERENCE',
+        error: safety.status === 'NOT_ALLOWED' ? 'HALAL_NOT_ALLOWED' : 'HALAL_REVIEW_REQUIRED',
+        executionTime: 0,
+      };
+    }
+
     const agent = this.getAgent(request.agentType);
     
     if (!agent) {
