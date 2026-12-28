@@ -14,10 +14,21 @@ function nonBlankString(value: unknown): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+export type LinkedOpportunityGate = (args: {
+  objective: string;
+  description?: string;
+  category?: string;
+  businessModel?: string;
+  monetizationMethod?: string;
+  opportunityId: string;
+}) => Promise<Awaited<ReturnType<typeof evaluateHalalExecution>>>;
+
 class AgentRegistry {
   private agents: Map<AgentType, BaseAgent> = new Map();
+  private readonly linkedOpportunityGate: LinkedOpportunityGate;
 
-  constructor() {
+  constructor(linkedOpportunityGate: LinkedOpportunityGate = evaluateHalalExecution) {
+    this.linkedOpportunityGate = linkedOpportunityGate;
     this.initializeAgents();
   }
 
@@ -69,7 +80,7 @@ class AgentRegistry {
 
     let verdict: Awaited<ReturnType<typeof evaluateHalalExecution>>;
     try {
-      verdict = await evaluateHalalExecution({
+      verdict = await this.linkedOpportunityGate({
         objective: request.action,
         description: nonBlankString(input.description),
         category: nonBlankString(input.marketCategory) ?? nonBlankString(input.category),
@@ -174,6 +185,21 @@ class AgentRegistry {
       };
     }
   }
+}
+
+export function createAgentRegistry(linkedOpportunityGate: LinkedOpportunityGate = evaluateHalalExecution): {
+  executeAgent: (request: AgentRequest) => Promise<AgentResult>;
+  getAgent: (type: AgentType) => BaseAgent | undefined;
+  getAllAgents: () => BaseAgent[];
+  getAgentById: (id: string) => BaseAgent | undefined;
+} {
+  const registry = new AgentRegistry(linkedOpportunityGate);
+  return {
+    executeAgent: registry.executeAgent.bind(registry),
+    getAgent: registry.getAgent.bind(registry),
+    getAllAgents: registry.getAllAgents.bind(registry),
+    getAgentById: registry.getAgentById.bind(registry),
+  };
 }
 
 export const agentRegistry = new AgentRegistry();
