@@ -36,7 +36,16 @@ function fakeProduct(overrides: Record<string, unknown> = {}): ProductRecord {
     notes: SPEC_JSON,
     opportunityId: 'opp-1',
     lifecycleHistory: '[]',
-    opportunity: { halalStatus: 'HALAL' },
+    opportunity: {
+      id: 'opp-1',
+      title: 'LedgerLite bookkeeping planner',
+      problemSolved: 'Manual bookkeeping is slow',
+      targetAudience: 'indie developers',
+      category: 'education',
+      businessModel: 'Direct Sales',
+      monetizationMethod: 'ONE_TIME_PURCHASE',
+      halalStatus: 'HALAL',
+    },
     ...overrides,
   } as ProductRecord;
 }
@@ -72,6 +81,23 @@ describe('factory jobs: input validation and gates', () => {
     assert.match(outcome.error ?? '', /productId is required/);
   });
 
+  it('fails as a safety dependency error when the factory-boundary product re-read is unavailable', async () => {
+    __setFactoryDbForTests({
+      product: {
+        async findUnique() { throw new Error('product/opportunity store unavailable'); },
+        async update() { return {}; },
+      },
+      revenue: { async findMany() { return []; } },
+    });
+    try {
+      const outcome = await executeFactoryJob('PRODUCT_TEST', { productId: 'prod-1' });
+      assert.equal(outcome.status, 'FAILED');
+      assert.match(outcome.error ?? '', /SAFETY_CHECK_UNAVAILABLE/);
+    } finally {
+      withFakeDb(fakeProduct());
+    }
+  });
+
   it('fails when the product does not exist', async () => {
     withFakeDb(null);
     const outcome = await executeFactoryJob('PRODUCT_TEST', { productId: 'ghost' });
@@ -80,8 +106,31 @@ describe('factory jobs: input validation and gates', () => {
     withFakeDb(fakeProduct());
   });
 
+  it('holds factory actions when the linked verdict is missing or unrecognised', async () => {
+    for (const opportunity of [
+      null,
+      { ...fakeProduct().opportunity!, halalStatus: 'PENDING_REVIEW' },
+    ]) {
+      withFakeDb(fakeProduct({ opportunity }));
+      const outcome = await executeFactoryJob('PRODUCT_TEST', { productId: 'prod-1' });
+      assert.equal(outcome.status, 'HUMAN_REVIEW');
+      if (opportunity) {
+        assert.match(outcome.error ?? '', /no recognized halal verdict/);
+      }
+    }
+  });
+
   it('blocks every factory action for NOT_ALLOWED opportunities (no provider calls)', async () => {
-    withFakeDb(fakeProduct({ opportunity: { halalStatus: 'NOT_ALLOWED' } }));
+    withFakeDb(fakeProduct({ opportunity: {
+      id: 'opp-1',
+      title: 'LedgerLite bookkeeping planner',
+      problemSolved: 'Manual bookkeeping is slow',
+      targetAudience: 'indie developers',
+      category: 'education',
+      businessModel: 'Direct Sales',
+      monetizationMethod: 'ONE_TIME_PURCHASE',
+      halalStatus: 'NOT_ALLOWED',
+    } }));
     const outcome = await executeFactoryJob('PRODUCT_PUBLISH', {
       productId: 'prod-1',
       // A real approval does not override the halal gate.
@@ -93,9 +142,92 @@ describe('factory jobs: input validation and gates', () => {
   });
 
   it('routes REVIEW_REQUIRED to HUMAN_REVIEW before any factory work', async () => {
-    withFakeDb(fakeProduct({ opportunity: { halalStatus: 'REVIEW_REQUIRED' } }));
+    withFakeDb(fakeProduct({ opportunity: {
+      id: 'opp-1',
+      title: 'LedgerLite bookkeeping planner',
+      problemSolved: 'Manual bookkeeping is slow',
+      targetAudience: 'indie developers',
+      category: 'education',
+      businessModel: 'Direct Sales',
+      monetizationMethod: 'ONE_TIME_PURCHASE',
+      halalStatus: 'REVIEW_REQUIRED',
+    } }));
     const outcome = await executeFactoryJob('PRODUCT_TEST', { productId: 'prod-1' });
     assert.equal(outcome.status, 'HUMAN_REVIEW');
+    withFakeDb(fakeProduct());
+  });
+
+  it('re-screens persisted opportunity fields at the factory action boundary', async () => {
+    const risky = fakeProduct({
+      opportunity: {
+        id: 'opp-1',
+        title: 'LedgerLite bookkeeping planner',
+        problemSolved: 'Manual bookkeeping is slow',
+        targetAudience: 'indie developers',
+        category: 'education',
+        businessModel: 'interest-based lending',
+        monetizationMethod: 'ONE_TIME_PURCHASE',
+        halalStatus: 'HALAL',
+      },
+    });
+    withFakeDb(risky);
+    const outcome = await executeFactoryJob('PRODUCT_TEST', { productId: 'prod-1' }, {
+      expectedOpportunityId: 'opp-1',
+      lookupClearance: async () => false,
+    });
+    assert.equal(outcome.status, 'HUMAN_REVIEW');
+    assert.match(outcome.error ?? '', /compliance gate/i);
+    withFakeDb(fakeProduct());
+  });
+
+  it('fails as a safety dependency error when exact halal clearance lookup is unavailable', async () => {
+    const financeOpportunity = {
+      id: 'opp-1',
+      title: 'Student planner',
+      problemSolved: 'Help students organize lessons',
+      targetAudience: 'Students',
+      category: 'finance',
+      businessModel: 'Direct Sales',
+      monetizationMethod: 'ONE_TIME_PURCHASE',
+      halalStatus: 'HALAL',
+    };
+    withFakeDb(fakeProduct({ opportunity: financeOpportunity }));
+    const outcome = await executeFactoryJob('PRODUCT_TEST', { productId: 'prod-1' }, {
+      expectedOpportunityId: 'opp-1',
+      lookupClearance: async () => { throw new Error('clearance store unavailable'); },
+    });
+    assert.equal(outcome.status, 'FAILED');
+    assert.match(outcome.error ?? '', /SAFETY_CHECK_UNAVAILABLE/);
+    withFakeDb(fakeProduct());
+  });
+
+  it('refuses factory execution when the product link changes after runner preflight', async () => {
+    withFakeDb(fakeProduct());
+    const outcome = await executeFactoryJob('PRODUCT_TEST', { productId: 'prod-1' }, {
+      expectedOpportunityId: 'opp-from-preflight',
+    });
+    assert.equal(outcome.status, 'HUMAN_REVIEW');
+    assert.match(outcome.error ?? '', /link changed after preflight/i);
+  });
+
+  it('refuses an inconsistent product foreign key and loaded opportunity relation', async () => {
+    const inconsistent = fakeProduct({
+      opportunityId: 'opp-1',
+      opportunity: {
+        id: 'opp-other',
+        title: 'LedgerLite bookkeeping planner',
+        problemSolved: 'Manual bookkeeping is slow',
+        targetAudience: 'indie developers',
+        category: 'education',
+        businessModel: 'Direct Sales',
+        monetizationMethod: 'ONE_TIME_PURCHASE',
+        halalStatus: 'HALAL',
+      },
+    });
+    withFakeDb(inconsistent);
+    const outcome = await executeFactoryJob('PRODUCT_TEST', { productId: 'prod-1' });
+    assert.equal(outcome.status, 'HUMAN_REVIEW');
+    assert.match(outcome.error ?? '', /consistent, verifiable linked opportunity/i);
     withFakeDb(fakeProduct());
   });
 

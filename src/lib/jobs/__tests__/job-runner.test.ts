@@ -15,6 +15,7 @@ interface AgentResultLike {
   fallbackUsed?: boolean;
   executionTime: number;
   error?: string;
+  safetyCheckUnavailable?: boolean;
   output?: unknown;
 }
 
@@ -23,21 +24,44 @@ type JobTypeLike = Parameters<typeof runJob>[0];
 
 function fakeDb(overrides: {
   opportunity?: Record<string, unknown> | null;
+  product?: { opportunityId: string | null; opportunity: Record<string, unknown> | null } | null;
+  productLookupError?: boolean;
+  opportunityLookupFailures?: number;
   existing?: JobRunRow | null;
 } = {}): { db: JobDb; rows: JobRunRow[]; recoveries: NewFailureRecordData[] } {
   const rows: JobRunRow[] = [];
   const recoveries: NewFailureRecordData[] = [];
   if (overrides.existing) rows.push(overrides.existing);
   let seq = 0;
+  let opportunityLookupFailures = overrides.opportunityLookupFailures ?? 0;
   const db: JobDb = {
     opportunity: {
       async findUnique({ where }) {
+        if (opportunityLookupFailures > 0) {
+          opportunityLookupFailures -= 1;
+          throw new Error('opportunity lookup failed');
+        }
         if (overrides.opportunity === null) return null;
         const opp = overrides.opportunity ?? {
           id: where.id, title: 'Test Opp', problemSolved: 'p', category: 'Digital Products',
           businessModel: 'Direct Sales', monetizationMethod: 'ONE_TIME_PURCHASE', halalStatus: 'HALAL',
         };
         return opp as unknown as Awaited<ReturnType<JobDb['opportunity']['findUnique']>>;
+      },
+    },
+    product: {
+      async findUnique({ where }) {
+        if (overrides.productLookupError) throw new Error('product lookup failed');
+        if (overrides.product === null) return null;
+        return (overrides.product ?? {
+          opportunityId: 'opp-product-linked',
+          opportunity: {
+            id: 'opp-product-linked', title: 'Test Opp', problemSolved: 'p',
+            targetAudience: 'Students', category: 'Digital Products',
+            businessModel: 'Direct Sales', monetizationMethod: 'ONE_TIME_PURCHASE',
+            halalStatus: 'HALAL',
+          },
+        }) as unknown as Awaited<ReturnType<NonNullable<JobDb['product']>['findUnique']>>;
       },
     },
     jobRun: {
@@ -230,6 +254,157 @@ describe('halal gating (Phase 4.5.2)', () => {
     assert.equal(agentCalled, false);
   });
 
+  it('fails closed for productId-only factory jobs with unknown or risky linked opportunity', async () => {
+    for (const opportunity of [
+      {
+        id: 'opp-unknown', title: 'Education planner', problemSolved: 'Planner',
+        targetAudience: 'Students', category: 'education', businessModel: 'Direct Sales',
+        monetizationMethod: 'ONE_TIME_PURCHASE', halalStatus: 'PENDING_REVIEW',
+      },
+      {
+        id: 'opp-risky', title: 'Education planner', problemSolved: 'Planner',
+        targetAudience: 'Students', category: 'education', businessModel: 'interest-based lending',
+        monetizationMethod: 'ONE_TIME_PURCHASE', halalStatus: 'HALAL',
+      },
+    ]) {
+      const { db } = fakeDb({ product: { opportunityId: opportunity.id, opportunity } });
+      let factoryCalls = 0;
+      const outcome = await runJob('PRODUCT_DEPLOY', {
+        productId: 'product-linked', humanApprovalToken: 'valid-token',
+      }, `factory-product-only-${opportunity.id}`, {
+        db,
+        executeFactoryJob: async () => { factoryCalls += 1; return { status: 'SUCCEEDED', summary: null }; },
+      });
+      assert.equal(outcome.status, 'HUMAN_REVIEW');
+      assert.equal(factoryCalls, 0);
+    }
+  });
+
+  it('fails closed when product-linked opportunity is absent or product lookup fails', async () => {
+    for (const override of [
+      { product: { opportunityId: null, opportunity: null } },
+      { productLookupError: true },
+    ]) {
+      const { db } = fakeDb(override);
+      let factoryCalls = 0;
+      const outcome = await runJob('PRODUCT_DEPLOY', {
+        productId: 'product-linked', humanApprovalToken: 'valid-token',
+      }, `factory-product-preflight-${Boolean(override.productLookupError)}`, {
+        db,
+        executeFactoryJob: async () => { factoryCalls += 1; return { status: 'SUCCEEDED', summary: null }; },
+      });
+      assert.equal(outcome.status, override.productLookupError ? 'FAILED' : 'HUMAN_REVIEW');
+      if (override.productLookupError) assert.match(outcome.error ?? '', /SAFETY_CHECK_UNAVAILABLE/);
+      assert.equal(factoryCalls, 0);
+    }
+  });
+
+  it('retries a transient AgentRegistry safety re-check failure on the same correlation ID', async () => {
+    const { db, rows } = fakeDb({
+      opportunity: {
+        id: 'opp-registry-recheck', title: 'Student planner',
+        problemSolved: 'Organize lessons', targetAudience: 'Students',
+        category: 'Digital Products', businessModel: 'Direct Sales',
+        monetizationMethod: 'ONE_TIME_PURCHASE', halalStatus: 'HALAL',
+      },
+    });
+    let executorCalls = 0;
+    const executeAgentJob: AgentExecutor = async () => {
+      executorCalls += 1;
+      if (executorCalls === 1) {
+        return {
+          success: false,
+          reasoning: 'Safety record could not be re-verified',
+          evidenceType: 'AI_INFERENCE',
+          error: 'HALAL_REVIEW_REQUIRED',
+          safetyCheckUnavailable: true,
+          executionTime: 0,
+        };
+      }
+      return await okAgent()('RESEARCH', {});
+    };
+
+    const first = await runJob(
+      'RESEARCH',
+      { researchObjective: 'Research student planner demand', opportunityId: 'opp-registry-recheck' },
+      'registry-recheck-retry',
+      { db, executeAgentJob },
+    );
+    assert.equal(first.status, 'FAILED');
+    assert.match(first.error ?? '', /SAFETY_CHECK_UNAVAILABLE/);
+    assert.equal(rows.length, 1);
+
+    const second = await runJob(
+      'RESEARCH',
+      { researchObjective: 'Research student planner demand', opportunityId: 'opp-registry-recheck' },
+      'registry-recheck-retry',
+      { db, executeAgentJob },
+    );
+    assert.equal(second.status, 'SUCCEEDED');
+    assert.equal(rows.length, 1);
+    assert.equal(executorCalls, 2);
+  });
+
+  it('retries a transient opportunity preflight lookup failure on the same correlation ID', async () => {
+    const { db, rows } = fakeDb({ opportunityLookupFailures: 1 });
+    let agentCalls = 0;
+    const first = await runJob(
+      'RESEARCH',
+      { researchObjective: 'Research student planner demand', opportunityId: 'opp-retry' },
+      'opportunity-preflight-retry',
+      { db, executeAgentJob: async () => { agentCalls += 1; return await okAgent()('RESEARCH', {}); } },
+    );
+    assert.equal(first.status, 'FAILED');
+    assert.match(first.error ?? '', /SAFETY_CHECK_UNAVAILABLE/);
+    assert.equal(agentCalls, 0);
+    assert.equal(rows.length, 1);
+
+    const second = await runJob(
+      'RESEARCH',
+      { researchObjective: 'Research student planner demand', opportunityId: 'opp-retry' },
+      'opportunity-preflight-retry',
+      { db, executeAgentJob: async () => { agentCalls += 1; return await okAgent()('RESEARCH', {}); } },
+    );
+    assert.equal(second.status, 'SUCCEEDED');
+    assert.equal(agentCalls, 1);
+    assert.equal(rows.length, 1);
+  });
+
+  it('holds linked factory jobs when the persisted verdict is unknown or stored fields require review', async () => {
+    let factoryCalled = false;
+    const unknown = fakeDb({
+      product: { opportunityId: 'opp-unknown', opportunity: {
+        id: 'opp-unknown', title: 'Education planner', problemSolved: 'Planner',
+        targetAudience: 'Students', category: 'education', businessModel: 'Direct Sales',
+        monetizationMethod: 'ONE_TIME_PURCHASE', halalStatus: 'PENDING_REVIEW',
+      } },
+    });
+    const unknownOutcome = await runJob('PRODUCT_DEPLOY', {
+      productId: 'product-1', opportunityId: 'opp-unknown', humanApprovalToken: 'approved',
+    }, 'factory-unknown', {
+      db: unknown.db,
+      executeFactoryJob: async () => { factoryCalled = true; throw new Error('factory must not run'); },
+    });
+    assert.equal(unknownOutcome.status, 'HUMAN_REVIEW');
+    assert.equal(factoryCalled, false);
+
+    const risky = fakeDb({
+      product: { opportunityId: 'opp-risky', opportunity: {
+        id: 'opp-risky', title: 'Education planner', problemSolved: 'Planner',
+        targetAudience: 'Students', category: 'finance', businessModel: 'Direct Sales',
+        monetizationMethod: 'ONE_TIME_PURCHASE', halalStatus: 'HALAL',
+      } },
+    });
+    const riskyOutcome = await runJob('PRODUCT_DEPLOY', {
+      productId: 'product-2', opportunityId: 'opp-risky', humanApprovalToken: 'approved',
+    }, 'factory-risky', {
+      db: risky.db,
+      executeFactoryJob: async () => { factoryCalled = true; throw new Error('factory must not run'); },
+    });
+    assert.equal(riskyOutcome.status, 'HUMAN_REVIEW');
+    assert.equal(factoryCalled, false);
+  });
+
   it('upgrades to BLOCKED when the payload itself screens as NOT_ALLOWED (no opportunity)', async () => {
     const { db } = fakeDb();
     const outcome = await runJob('RESEARCH', { researchObjective: 'Launch a gambling and betting affiliate site' }, 'c7',
@@ -329,8 +504,60 @@ describe('status mapping invariants (Phase 4.5.2)', () => {
     assert.equal(mapAgentOutcomeToStatus({ success: true }, true, true), 'BLOCKED');
     assert.equal(mapAgentOutcomeToStatus({ success: true, fallbackUsed: true }, false, false), 'DEGRADED');
     assert.equal(mapAgentOutcomeToStatus({ success: false, fallbackUsed: true }, false, false), 'DEGRADED');
+    assert.equal(mapAgentOutcomeToStatus({ success: false, error: 'HALAL_REVIEW_REQUIRED' }, false, false), 'HUMAN_REVIEW');
+    assert.equal(mapAgentOutcomeToStatus({ success: false, error: 'HALAL_NOT_ALLOWED' }, false, false), 'BLOCKED');
     assert.equal(mapAgentOutcomeToStatus({ success: false }, false, false), 'FAILED');
     assert.equal(mapAgentOutcomeToStatus({ success: true }, false, false), 'SUCCEEDED');
+  });
+});
+
+
+describe('pre-dispatch halal screening for string arrays (Phase 6B.2)', () => {
+  it('blocks prohibited terms in every relevant array without agent dispatch', async () => {
+    const inputs = [
+      { constraints: ['gambling casino site'] },
+      { validationConstraints: ['gambling casino site'] },
+      { keyAssumptions: ['gambling casino site'] },
+      { halalRequirements: ['gambling casino site'] },
+    ];
+    for (const [index, extra] of inputs.entries()) {
+      const { db } = fakeDb();
+      let agentCalls = 0;
+      const outcome = await runJob(
+        'RESEARCH',
+        { researchObjective: 'Research an educational planner', ...extra },
+        `array-block-${index}`,
+        { db, executeAgentJob: async () => { agentCalls += 1; throw new Error('must not dispatch'); } },
+      );
+      assert.equal(outcome.status, 'BLOCKED');
+      assert.equal(agentCalls, 0);
+    }
+  });
+
+  it('holds review-required terms in arrays before agent dispatch', async () => {
+    const { db } = fakeDb();
+    let agentCalls = 0;
+    const outcome = await runJob(
+      'RESEARCH',
+      { researchObjective: 'Research a service', constraints: ['interest-based finance'] },
+      'array-review',
+      { db, executeAgentJob: async () => { agentCalls += 1; throw new Error('must not dispatch'); } },
+    );
+    assert.equal(outcome.status, 'HUMAN_REVIEW');
+    assert.equal(agentCalls, 0);
+  });
+
+  it('allows clean allowlisted string arrays to reach the executor', async () => {
+    const { db } = fakeDb();
+    let agentCalls = 0;
+    const outcome = await runJob(
+      'RESEARCH',
+      { researchObjective: 'Research an educational planner', constraints: ['keep costs low'] },
+      'array-clean',
+      { db, executeAgentJob: async () => { agentCalls += 1; return await okAgent()('RESEARCH', {}); } },
+    );
+    assert.equal(outcome.status, 'SUCCEEDED');
+    assert.equal(agentCalls, 1);
   });
 });
 
@@ -340,5 +567,79 @@ describe('unknown job type (Phase 4.5.2)', () => {
     assert.equal(isJobType('DESTROY_ALL_DATA'), false);
     assert.equal(isJobType('RESEARCH'), true);
     assert.equal(isJobType('OPPORTUNITY_PIPELINE'), true);
+  });
+});
+
+
+describe('transient halal evidence dependency recovery', () => {
+  it('rechecks safety evidence for the same idempotency key after a lookup failure', async () => {
+    const { db, rows } = fakeDb({
+      opportunity: {
+        id: 'opp-clearance',
+        title: 'Educational planner',
+        problemSolved: 'Help students organize lessons',
+        targetAudience: 'Students',
+        category: 'finance',
+        businessModel: 'Direct Sales',
+        monetizationMethod: 'ONE_TIME_PURCHASE',
+        halalStatus: 'HALAL',
+      },
+    });
+    let lookups = 0;
+    db.halalReview = {
+      async findFirst() {
+        lookups += 1;
+        if (lookups === 1) throw new Error('clearance store unavailable');
+        return { id: 'clearance-1' };
+      },
+    };
+
+    const first = await runJob(
+      'RESEARCH',
+      { researchObjective: 'Research student planner demand', opportunityId: 'opp-clearance' },
+      'same-correlation',
+      { db, executeAgentJob: okAgent() },
+    );
+    assert.equal(first.status, 'FAILED');
+    assert.match(first.error ?? '', /SAFETY_CHECK_UNAVAILABLE/);
+    assert.equal(rows.length, 1);
+
+    const second = await runJob(
+      'RESEARCH',
+      { researchObjective: 'Research student planner demand', opportunityId: 'opp-clearance' },
+      'same-correlation',
+      { db, executeAgentJob: okAgent() },
+    );
+    assert.equal(second.status, 'SUCCEEDED');
+    assert.equal(rows.length, 1, 'the existing idempotency row is resumed, not duplicated');
+    assert.equal(lookups, 2, 'the safety evidence dependency is rechecked');
+  });
+});
+
+
+describe('factory boundary safety evidence forwarding', () => {
+  it('forwards the exact opportunity ID and clearance lookup to factory execution', async () => {
+    const { db } = fakeDb();
+    db.halalReview = { async findFirst() { return { id: 'clearance-1' }; } };
+    let expectedOpportunityId: string | undefined;
+    let hasClearanceLookup = false;
+
+    const outcome = await runJob(
+      'PRODUCT_TEST',
+      { productId: 'product-linked' },
+      'factory-clearance-forwarding',
+      {
+        db,
+        executeFactoryJob: async (_jobType, _payload, factoryOptions) => {
+          expectedOpportunityId = factoryOptions?.expectedOpportunityId;
+          hasClearanceLookup = typeof factoryOptions?.lookupClearance === 'function';
+          return { status: 'SUCCEEDED', summary: null };
+        },
+      },
+    );
+
+    assert.equal(outcome.status, 'SUCCEEDED');
+    assert.equal(expectedOpportunityId, 'opp-product-linked');
+    assert.equal(hasClearanceLookup, true);
   });
 });

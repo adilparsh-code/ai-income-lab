@@ -24,7 +24,8 @@
 import { randomUUID } from 'node:crypto';
 import { agentRegistry } from '@/lib/agents/agent-registry';
 import { runPipeline } from '@/lib/ruflo/orchestrator';
-import { screenForHalalCompliance } from '@/lib/halal-filter';
+import { screenAgentPayload } from '@/lib/agents/halal-safety-text';
+import { evaluateHalalExecution } from '@/lib/halal-execution-gate';
 import { logger } from '@/lib/server-log';
 import {
   executeFactoryJob,
@@ -68,6 +69,7 @@ export interface JobOpportunityRow {
   id: string;
   title: string;
   problemSolved: string;
+  targetAudience?: string;
   category: string;
   businessModel: string;
   monetizationMethod: string;
@@ -126,6 +128,23 @@ export interface JobRunRow {
 export interface JobDb {
   opportunity: {
     findUnique(args: { where: { id: string } }): Promise<JobOpportunityRow | null>;
+  };
+  /** Exact-content human halal clearances; optional test clients fail closed. */
+  halalReview?: {
+    findFirst(args: {
+      where: { opportunityId: string; toStatus: 'HALAL'; contentHash: string };
+      select: { id: true };
+    }): Promise<{ id: string } | null>;
+  };
+  /** Product lookup used to resolve its persisted opportunity before factory dispatch. */
+  product?: {
+    findUnique(args: {
+      where: { id: string };
+      include: { opportunity: { select: {
+        id: true; title: true; problemSolved: true; targetAudience: true;
+        category: true; businessModel: true; monetizationMethod: true; halalStatus: true;
+      } } };
+    }): Promise<({ opportunityId: string | null; opportunity: JobOpportunityRow | null } & Record<string, unknown>) | null>;
   };
   /**
    * Phase 11.3 — optional. Required only by service jobs, which consult the
@@ -233,12 +252,12 @@ function safeAgentResultSummary(result: {
 
 /** Map an AgentResult + opportunity halal status onto an explicit job status. */
 export function mapAgentOutcomeToStatus(
-  result: { success: boolean; fallbackUsed?: boolean; capabilityStatus?: string },
+  result: { success: boolean; fallbackUsed?: boolean; capabilityStatus?: string; error?: string },
   humanReviewRequired: boolean,
   opportunityBlocked: boolean,
 ): JobStatus {
-  if (opportunityBlocked) return 'BLOCKED';
-  if (humanReviewRequired) return 'HUMAN_REVIEW';
+  if (opportunityBlocked || result.error === 'HALAL_NOT_ALLOWED') return 'BLOCKED';
+  if (humanReviewRequired || result.error === 'HALAL_REVIEW_REQUIRED') return 'HUMAN_REVIEW';
   if (result.success && !result.fallbackUsed) return 'SUCCEEDED';
   if (result.success && result.fallbackUsed) return 'DEGRADED';
   if (result.fallbackUsed) return 'DEGRADED';
@@ -261,6 +280,7 @@ export interface RunJobOptions {
     fallbackUsed?: boolean;
     executionTime: number;
     error?: string;
+    safetyCheckUnavailable?: boolean;
     output?: unknown;
   }>;
   /** Test seam: execute the pipeline job without touching the orchestrator. */
@@ -271,7 +291,7 @@ export interface RunJobOptions {
     aiTotals?: Record<string, unknown>;
   }>;
   /** Test seam: execute a factory job without touching provider boundaries. */
-  executeFactoryJob?: (jobType: string, payload: JobPayload) => Promise<FactoryJobOutcome>;
+  executeFactoryJob?: (jobType: string, payload: JobPayload, factoryOptions?: FactoryJobOptions) => Promise<FactoryJobOutcome>;
   /**
    * Factory execution options (deployment/publishing providers, persistence
    * seam). Ignored for non-factory job types.
@@ -307,37 +327,55 @@ export async function runJob(
       error: String(error).slice(0, 150),
     });
   }
-  if (existing && !isTerminal(existing.status)) {
+  const retryableSafetyFailure = existing?.status === 'FAILED'
+    && existing.error?.startsWith('SAFETY_CHECK_UNAVAILABLE:') === true;
+  if (existing && !isTerminal(existing.status) && !retryableSafetyFailure) {
     // Already queued/running: report it without re-executing.
     return toOutcome(existing, true);
   }
-  if (existing && isTerminal(existing.status)) {
+  if (existing && isTerminal(existing.status) && !retryableSafetyFailure) {
     // Completed work: return the recorded outcome (idempotent re-read).
     return toOutcome(existing, true);
   }
 
-  // 3. Create the QUEUED row, then transition to RUNNING (durable state).
+  // 3. Create the QUEUED row, or reopen the same idempotency record after a
+  // transient safety-evidence dependency failure. Other terminal outcomes
+  // remain immutable and idempotent.
   let row: JobRunRow;
   try {
-    row = await db.jobRun.create({
-      data: {
-        jobType,
-        status: 'QUEUED',
-        correlationId: corr,
-        idempotencyKey,
-        opportunityId: typeof payload.opportunityId === 'string' ? payload.opportunityId : null,
-        agentType: jobType in JOB_TYPE_TO_AGENT ? JOB_TYPE_TO_AGENT[jobType as keyof typeof JOB_TYPE_TO_AGENT] : null,
-        input: JSON.stringify(payload),
-        output: null,
-        resultRef: null,
-        error: null,
-        retryCount: Math.max(0, Math.min(MAX_RETRIES, options.retryCount ?? 0)),
-        executionMode: null,
-        startedAt: null,
-        completedAt: null,
-      },
-    });
-    row = await db.jobRun.update({ where: { id: row.id }, data: { status: 'RUNNING', startedAt: new Date() } });
+    if (retryableSafetyFailure && existing) {
+      row = await db.jobRun.update({
+        where: { id: existing.id },
+        data: {
+          status: 'RUNNING',
+          startedAt: new Date(),
+          completedAt: null,
+          error: null,
+          output: null,
+          resultRef: null,
+        },
+      });
+    } else {
+      row = await db.jobRun.create({
+        data: {
+          jobType,
+          status: 'QUEUED',
+          correlationId: corr,
+          idempotencyKey,
+          opportunityId: typeof payload.opportunityId === 'string' ? payload.opportunityId : null,
+          agentType: jobType in JOB_TYPE_TO_AGENT ? JOB_TYPE_TO_AGENT[jobType as keyof typeof JOB_TYPE_TO_AGENT] : null,
+          input: JSON.stringify(payload),
+          output: null,
+          resultRef: null,
+          error: null,
+          retryCount: Math.max(0, Math.min(MAX_RETRIES, options.retryCount ?? 0)),
+          executionMode: null,
+          startedAt: null,
+          completedAt: null,
+        },
+      });
+      row = await db.jobRun.update({ where: { id: row.id }, data: { status: 'RUNNING', startedAt: new Date() } });
+    }
   } catch (error) {
     logger.error('Job row creation failed; job not executed', error, { jobType });
     return finishWithoutRow(jobType, corr, idempotencyKey, 'FAILED',
@@ -345,26 +383,111 @@ export async function runJob(
   }
 
   // 4. Opportunity verification + HALAL GATES (before any agent/AI access).
-  const opportunityId = typeof payload.opportunityId === 'string' ? payload.opportunityId : null;
+  // Factory jobs are product-scoped. Resolve the Product's persisted opportunity;
+  // never trust the optional caller opportunityId as the source of that linkage.
+  const callerOpportunityId = typeof payload.opportunityId === 'string' ? payload.opportunityId : null;
+  let opportunityId = callerOpportunityId;
   let opportunity: JobOpportunityRow | null = null;
-  if (opportunityId) {
+
+  if (isFactoryJobType(jobType)) {
+    const productId = typeof payload.productId === 'string' ? payload.productId : '';
+    try {
+      if (!productId || !db.product) {
+        return finishRow(db, row, 'HUMAN_REVIEW', null,
+          'Factory product safety linkage cannot be verified. No factory/provider action was performed.', null, row.retryCount);
+      }
+      const product = await db.product.findUnique({
+        where: { id: productId },
+        include: { opportunity: { select: {
+          id: true, title: true, problemSolved: true, targetAudience: true,
+          category: true, businessModel: true, monetizationMethod: true, halalStatus: true,
+        } } },
+      });
+      if (!product || !product.opportunityId || !product.opportunity || product.opportunity.id !== product.opportunityId) {
+        return finishRow(db, row, 'HUMAN_REVIEW', null,
+          'Factory product has no verifiable linked opportunity. No factory/provider action was performed.', null, row.retryCount);
+      }
+      if (callerOpportunityId && callerOpportunityId !== product.opportunityId) {
+        return finishRow(db, row, 'HUMAN_REVIEW', null,
+          'Caller opportunity does not match the product-linked opportunity. No factory/provider action was performed.', null, row.retryCount);
+      }
+      opportunityId = product.opportunityId;
+      opportunity = product.opportunity;
+    } catch (error) {
+      logger.warn('Factory product/opportunity preflight failed; refusing dispatch', {
+        error: String(error).slice(0, 150),
+      });
+      return finishRow(db, row, 'FAILED', null,
+        'SAFETY_CHECK_UNAVAILABLE: Factory product opportunity could not be verified. No factory/provider action was performed. Retrying the same correlation ID will re-check safety evidence.',
+        null, row.retryCount);
+    }
+  } else if (opportunityId) {
     try {
       opportunity = await db.opportunity.findUnique({ where: { id: opportunityId } });
     } catch (error) {
-      logger.warn('Job opportunity lookup failed', { error: String(error).slice(0, 150) });
+      logger.warn('Job opportunity lookup failed; refusing dispatch', { error: String(error).slice(0, 150) });
+      return finishRow(db, row, 'FAILED', null,
+        'SAFETY_CHECK_UNAVAILABLE: Opportunity safety status could not be verified. No execution was performed. Retrying the same correlation ID will re-check safety evidence.',
+        null, row.retryCount);
     }
+  }
+
+  if (opportunityId) {
     if (!opportunity) {
       return finishRow(db, row, 'FAILED', null,
-        `Opportunity "${opportunityId}" was not found.`, null, row.retryCount);
+        `Opportunity \"${opportunityId}\" was not found.`, null, row.retryCount);
     }
     if (opportunity.halalStatus === 'NOT_ALLOWED') {
       logger.info('Job blocked by halal gate (NOT_ALLOWED); no agent or AI call made', { jobType, opportunityId });
       return finishRow(db, row, 'BLOCKED', null,
         'Blocked: opportunity halalStatus is NOT_ALLOWED. No agent or AI provider was invoked.', null, row.retryCount);
     }
-    if (opportunity.halalStatus === 'REVIEW_REQUIRED') {
+    if (opportunity.halalStatus !== 'HALAL') {
       return finishRow(db, row, 'HUMAN_REVIEW', null,
-        'Paused: opportunity halalStatus is REVIEW_REQUIRED. A qualified human must review before any execution.', null, row.retryCount);
+        'Paused: linked opportunity is not explicitly HALAL. No factory, agent, or AI provider was invoked.', null, row.retryCount);
+    }
+
+    const linkedDecision = await evaluateHalalExecution({
+      objective: 'job:' + jobType.toLowerCase(),
+      description: typeof payload.description === 'string' ? payload.description : '',
+      category: typeof payload.category === 'string' ? payload.category : '',
+      businessModel: typeof payload.businessModel === 'string' ? payload.businessModel : '',
+      monetizationMethod: typeof payload.monetizationMethod === 'string' ? payload.monetizationMethod : '',
+      opportunityId,
+      lookupOpportunity: async () => opportunity,
+      lookupClearance: async (id, contentHash) => Boolean(await db.halalReview?.findFirst({
+        where: { opportunityId: id, toStatus: 'HALAL', contentHash },
+        select: { id: true },
+      })),
+    });
+    if (!linkedDecision.allowed) {
+      if (linkedDecision.lookupFailed) {
+        return finishRow(db, row, 'FAILED', null,
+          'SAFETY_CHECK_UNAVAILABLE: ' + linkedDecision.reasons.join('; ')
+            + ' No factory, agent, or AI provider was invoked. Retrying the same correlation ID will re-check safety evidence.',
+          null, row.retryCount);
+      }
+      const status = linkedDecision.status === 'NOT_ALLOWED' ? 'BLOCKED' : 'HUMAN_REVIEW';
+      return finishRow(db, row, status, null,
+        'Paused by linked opportunity compliance gate: ' + linkedDecision.reasons.join('; ') + ' No factory, agent, or AI provider was invoked.',
+        null, row.retryCount);
+    }
+  }
+
+  // Every request is screened before dispatch, whether opportunity-linked or not. Include bounded,
+  // allowlisted scalar and string-array inputs; never stringify arbitrary objects.
+  {
+    const safety = screenAgentPayload({
+      ...payload,
+      action: `job:${jobType.toLowerCase()}`,
+    });
+    if (safety.status === 'NOT_ALLOWED') {
+      return finishRow(db, row, 'BLOCKED', null,
+        'Blocked: payload contains prohibited content. No agent or AI provider was invoked.', null, row.retryCount);
+    }
+    if (safety.status === 'REVIEW_REQUIRED') {
+      return finishRow(db, row, 'HUMAN_REVIEW', null,
+        'Paused: payload requires human halal review. No agent or AI provider was invoked.', null, row.retryCount);
     }
   }
 
@@ -402,9 +525,18 @@ async function executeFactoryJobViaRunner(
   opportunity: JobOpportunityRow | null,
   options: RunJobOptions,
 ): Promise<JobOutcome> {
+  const factoryOptions: FactoryJobOptions = {
+    ...(options.factory ?? {}),
+    expectedOpportunityId: opportunity?.id,
+    lookupClearance: options.factory?.lookupClearance ?? (async (id, contentHash) =>
+      Boolean(await db.halalReview?.findFirst({
+        where: { opportunityId: id, toStatus: 'HALAL', contentHash },
+        select: { id: true },
+      }))),
+  };
   const outcome = await (options.executeFactoryJob
-    ? options.executeFactoryJob(jobType, payload)
-    : executeFactoryJob(jobType, payload, options.factory));
+    ? options.executeFactoryJob(jobType, payload, factoryOptions)
+    : executeFactoryJob(jobType, payload, factoryOptions));
 
   const status = mapFactoryOutcomeToStatus(outcome, opportunity?.halalStatus === 'NOT_ALLOWED');
   const executionMode: JobExecutionMode = 'MOCKED'; // deterministic ops; no AI, no network claims
@@ -726,28 +858,32 @@ async function executeSingleAgentJob(
   const executor = options.executeAgentJob ?? defaultAgentExecutor;
   const result = await executor(jobType, payload);
 
-  // Defense in depth: the runner screens free-text objectives too. A
-  // NOT_ALLOWED screen verdict upgrades the outcome to BLOCKED even if the
-  // agent's own gate somehow returned content (the agents already hard-block).
-  let humanReview = false;
-  let blocked = opportunity?.halalStatus === 'NOT_ALLOWED';
-  if (!blocked) {
-    const screen = screenForHalalCompliance(
-      firstString(payload, ['researchObjective', 'validationObjective', 'productObjective', 'analyticsObjective', 'objective']) ?? '',
-      firstString(payload, ['targetAudience', 'customerProblem']) ?? '',
-      opportunity?.category ?? 'Digital Products',
-      opportunity?.businessModel ?? 'Direct Sales',
-      firstString(payload, ['monetizationPreference']) ?? opportunity?.monetizationMethod ?? 'ONE_TIME_PURCHASE',
+  // AgentRegistry performs a second authoritative opportunity read. If that
+  // dependency is unavailable, do not mislabel it as a human-review decision;
+  // persist a retryable safety-check failure and never claim the job is paused
+  // for a reviewer to resolve.
+  if (result.safetyCheckUnavailable === true) {
+    return finishRow(
+      db,
+      row,
+      'FAILED',
+      null,
+      'SAFETY_CHECK_UNAVAILABLE: AgentRegistry could not re-verify linked opportunity safety evidence. No agent/provider action was performed. Retrying the same correlation ID will re-check safety evidence.',
+      null,
+      row.retryCount,
     );
-    if (screen.status === 'NOT_ALLOWED') blocked = true;
-    else if (screen.status === 'REVIEW_REQUIRED') humanReview = true;
   }
 
-  const status = mapAgentOutcomeToStatus(result, humanReview, blocked);
+  const humanReview = opportunity?.halalStatus === 'REVIEW_REQUIRED'
+    || result.error === 'HALAL_REVIEW_REQUIRED';
+  const blocked = opportunity?.halalStatus === 'NOT_ALLOWED'
+    || result.error === 'HALAL_NOT_ALLOWED';
+
   const summary = safeAgentResultSummary(result);
   const executionMode: JobExecutionMode = result.capabilityStatus === 'LIVE' ? 'LIVE' : 'MOCKED';
   const resultRef = summary.agentLogId ? { agentLogId: summary.agentLogId } : null;
 
+  const status = mapAgentOutcomeToStatus(result, humanReview, blocked);
   return finishRow(db, row, status, summary, result.error ?? null, resultRef, row.retryCount, executionMode);
 }
 
@@ -986,6 +1122,7 @@ async function defaultAgentExecutor(
   fallbackUsed?: boolean;
   executionTime: number;
   error?: string;
+  safetyCheckUnavailable?: boolean;
   output?: unknown;
 }> {
   const agentType = JOB_TYPE_TO_AGENT[jobType as keyof typeof JOB_TYPE_TO_AGENT];
@@ -1003,6 +1140,7 @@ async function defaultAgentExecutor(
     fallbackUsed: result.fallbackUsed,
     executionTime: result.executionTime,
     error: result.error,
+    safetyCheckUnavailable: result.safetyCheckUnavailable,
     output: result.output,
   };
 }
