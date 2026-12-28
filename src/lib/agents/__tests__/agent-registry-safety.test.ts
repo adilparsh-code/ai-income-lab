@@ -87,6 +87,8 @@ describe('AgentRegistry final halal gate', () => {
     const originalFetch = await import('@/lib/db');
     const db = originalFetch.db;
     const originalFindUnique = db.opportunity.findUnique;
+    const originalClearanceFindFirst = db.halalReview.findFirst;
+    db.halalReview.findFirst = (async () => null) as unknown as typeof db.halalReview.findFirst;
     db.opportunity.findUnique = (async (args: Parameters<typeof db.opportunity.findUnique>[0]) => ({
       id: args?.where?.id ?? 'test-opportunity',
       title: 'Education research opportunity',
@@ -131,6 +133,8 @@ describe('AgentRegistry final halal gate', () => {
 
     const { db } = await import('@/lib/db');
     const originalFindUnique = db.opportunity.findUnique;
+    const originalClearanceFindFirst = db.halalReview.findFirst;
+    db.halalReview.findFirst = (async () => null) as unknown as typeof db.halalReview.findFirst;
     let persistedRisk: { targetAudience?: string; businessModel: string; monetizationMethod: string } = {
       businessModel: 'Direct Sales',
       monetizationMethod: 'ONE_TIME_PURCHASE',
@@ -173,6 +177,7 @@ describe('AgentRegistry final halal gate', () => {
       }
     } finally {
       db.opportunity.findUnique = originalFindUnique;
+      db.halalReview.findFirst = originalClearanceFindFirst;
       agent.execute = originalExecute;
     }
   });
@@ -204,6 +209,7 @@ describe('AgentRegistry final halal gate', () => {
       assert.equal(result.error, 'OPPORTUNITY_LOOKUP_FAILED');
     } finally {
       db.opportunity.findUnique = originalFindUnique;
+      db.halalReview.findFirst = originalClearanceFindFirst;
       agent.execute = originalExecute;
     }
   });
