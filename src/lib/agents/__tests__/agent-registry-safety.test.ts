@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { agentRegistry } from '../agent-registry';
+import { agentRegistry, createAgentRegistry } from '../agent-registry';
 import { halalContentHash } from '@/lib/halal-review';
 import type { AgentRequest, AgentResult } from '../types';
 
@@ -397,7 +397,7 @@ describe('AgentRegistry final halal gate', () => {
     }
   });
 
-  it('fails closed when the linked opportunity gate unexpectedly rejects', async () => {
+  it('fails closed when the injected linked-opportunity gate unexpectedly rejects', async () => {
     const agent = agentRegistry.getAgent('research');
     assert.ok(agent);
     const originalExecute = agent.execute;
@@ -407,14 +407,12 @@ describe('AgentRegistry final halal gate', () => {
       return { success: true, output: {}, reasoning: 'must not dispatch', evidenceType: 'AI_INFERENCE', executionTime: 0 };
     };
 
-    const gateModule = await import('@/lib/halal-execution-gate');
-    const originalEvaluate = gateModule.evaluateHalalExecution;
-    (gateModule as unknown as { evaluateHalalExecution: typeof originalEvaluate }).evaluateHalalExecution = async () => {
+    const failingRegistry = createAgentRegistry(async () => {
       throw new Error('unexpected safety gate failure');
-    };
+    });
 
     try {
-      const result = await agentRegistry.executeAgent({
+      const result = await failingRegistry.executeAgent({
         agentType: 'research',
         action: 'Research educational demand',
         opportunityId: 'gate-rejection-failure',
@@ -425,7 +423,6 @@ describe('AgentRegistry final halal gate', () => {
       assert.equal(result.error, 'HALAL_REVIEW_REQUIRED');
       assert.equal(result.safetyCheckUnavailable, true);
     } finally {
-      (gateModule as unknown as { evaluateHalalExecution: typeof originalEvaluate }).evaluateHalalExecution = originalEvaluate;
       agent.execute = originalExecute;
     }
   });
