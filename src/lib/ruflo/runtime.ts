@@ -39,6 +39,7 @@ import {
 } from './connector';
 import { describeWorkflowBoundary, type WorkflowExecutionResult } from './workflow-runner';
 import { isWorkflowType, WORKFLOW_TYPES } from './workflows';
+import { getConfiguredRufloMcpClient } from './runtime-client';
 
 // ---------------------------------------------------------------------------
 // Configuration (server-side only; never NEXT_PUBLIC_*, never logged)
@@ -260,13 +261,60 @@ export async function verifyRufloRuntime(): Promise<RufloHealthVerdict> {
     return { status: 'ERROR', checkedAt, reason: 'Database is unreachable.', failedCheck: 'database' };
   }
 
+  // Real check 3 (opt-in): when an outbound Ruflo endpoint is configured,
+  // verify that external runtime itself is reachable before reporting CONNECTED.
+  // No URL means no outbound call; inbound orchestration remains independently
+  // usable via RUFLO_RUNTIME_TOKEN + RUFLO_RUNTIME_ENABLED.
+  let outboundCheck: 'ok' | undefined;
+  try {
+    const outboundClient = getConfiguredRufloMcpClient();
+    if (outboundClient) {
+      const health = await outboundClient.health();
+      if (!health.healthy) {
+        await auditSecurityEvent({
+          kind: 'RUFLO_HEALTH',
+          surface: 'ruflo:runtime',
+          outcome: 'error',
+          detail: `outbound-ruflo-health-failed http=${health.status}`,
+        });
+        return {
+          status: 'ERROR',
+          checkedAt,
+          reason: `Configured outbound Ruflo runtime health check failed (HTTP ${health.status}).`,
+          failedCheck: 'outbound-ruflo',
+        };
+      }
+      outboundCheck = 'ok';
+    }
+  } catch (error) {
+    await auditSecurityEvent({
+      kind: 'RUFLO_HEALTH',
+      surface: 'ruflo:runtime',
+      outcome: 'error',
+      detail: 'outbound-ruflo-health-check-error',
+    });
+    return {
+      status: 'ERROR',
+      checkedAt,
+      reason: error instanceof Error
+        ? `Configured outbound Ruflo runtime health check failed: ${error.message.slice(0, 160)}`
+        : 'Configured outbound Ruflo runtime health check failed.',
+      failedCheck: 'outbound-ruflo',
+    };
+  }
+
   await auditSecurityEvent({
     kind: 'RUFLO_HEALTH',
     surface: 'ruflo:runtime',
     outcome: 'ok',
-    detail: `runtime=${config.runtimeId} handle=${handle.handle.id}`,
+    detail: `runtime=${config.runtimeId} handle=${handle.handle.id} outboundMcp=${outboundCheck ? 'verified' : 'not-configured'}`,
   });
-  return { status: 'CONNECTED', checkedAt, checks: { boundary: 'ok', database: 'ok' }, boundaryContracts };
+  return {
+    status: 'CONNECTED',
+    checkedAt,
+    checks: { boundary: 'ok', database: 'ok', ...(outboundCheck ? { outboundMcp: 'ok' as const } : {}) },
+    boundaryContracts,
+  };
 }
 
 // ---------------------------------------------------------------------------

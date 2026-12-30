@@ -83,8 +83,14 @@ Therefore the repository must not claim `RUFLO_CONNECTED` until the deployment/o
 
 1. Start Ruflo V3 HTTP server.
 2. Configure `RUFLO_MCP_URL`.
-3. Run the health-checked registration.
-4. Call `system/info` and `swarm/status`.
-5. Create two independent, non-destructive test tasks with unique correlation/idempotency metadata.
-6. Verify AI Income Lab gates and audit records.
-7. Only then enable production orchestration.
+3. Configure the app's inbound runtime credentials (`RUFLO_RUNTIME_TOKEN` and
+   `RUFLO_RUNTIME_ENABLED=true`) independently when Ruflo must call AI Income Lab.
+4. Configure `RUFLO_MCP_URL` (and `RUFLO_MCP_TOKEN` if required by the server)
+   when AI Income Lab must also call an outbound Ruflo server. The authenticated
+   `POST /api/ruflo/runtime` health check now verifies this external `/health`
+   endpoint before recording CONNECTED. If the URL is unset, no outbound call is made.
+5. Run the health-checked registration and verify the external runtime.
+6. Call `system/info` and `swarm/status`.
+7. Create two independent, non-destructive test tasks with unique correlation/idempotency metadata.
+8. Verify AI Income Lab gates and audit records.
+9. Only then enable production orchestration.
