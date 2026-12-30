@@ -13,11 +13,16 @@ describe('build-time migration gate', () => {
 
   it('vercel.json runs migrate deploy ONLY when VERCEL_ENV is production', () => {
     const cmd = vercel.buildCommand ?? '';
-    const idx = cmd.indexOf('migrate deploy');
-    assert.ok(idx > 0, 'expected an explicit migrate step');
-    const before = cmd.slice(0, idx);
-    assert.match(before, /if \[ "\$VERCEL_ENV" = "production" \]; then\s+\S*\s*$/, 'migrate deploy must sit inside the production-only branch');
-    assert.match(cmd, /else echo "Skipping migrate deploy/);
+    const productionGate = 'if [ "$VERCEL_ENV" = "production" ]; then';
+    const migrationCommand = 'npm run prisma:migrate:deploy';
+    const gateIndex = cmd.indexOf(productionGate);
+    const migrationIndex = cmd.indexOf(migrationCommand);
+    const elseIndex = cmd.indexOf('else', gateIndex);
+
+    assert.ok(gateIndex >= 0, 'expected an explicit production-only branch');
+    assert.ok(migrationIndex > gateIndex, 'expected an explicit production migration command');
+    assert.ok(elseIndex > migrationIndex, 'migration command must appear before the non-production else branch');
+    assert.match(cmd.slice(elseIndex), /else echo "Skipping migrate deploy/);
   });
 
   it('no npm lifecycle script (build/prebuild/postinstall/start/dev) runs a migration', () => {

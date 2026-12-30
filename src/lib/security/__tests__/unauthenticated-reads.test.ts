@@ -28,6 +28,7 @@ function routes(dir: string): string[] {
 const PUBLIC_GET_ALLOWLIST: Record<string, string> = {
   'health/route.ts': 'liveness probe: status + database ok/unavailable + timestamp only',
   'admin/session/route.ts': 'login-state probe: anonymous callers only learn authenticated:false',
+  'oidc/.well-known/openid-configuration/route.ts': 'OIDC discovery is deliberately unavailable (404/503) until the provider protocol is complete',
 };
 const GUARD = /guardOperatorEndpoint|guardBrowserOrOperator|requireOperator|authenticateAgentRequest|requireRufloRuntime|requireAdmin\w*|currentAdminSession/;
 
