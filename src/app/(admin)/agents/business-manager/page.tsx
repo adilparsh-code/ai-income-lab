@@ -68,10 +68,10 @@ export default function BusinessManagerPage() {
       });
 
       const data = await response.json();
-      if (data.success) {
+      if (data.success && response.ok) {
         setResult(data.output);
       } else {
-        setError(data.error || "Business Manager execution failed");
+        setError(data.reasoning || data.error || "Business Manager execution failed");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "An unknown error occurred");

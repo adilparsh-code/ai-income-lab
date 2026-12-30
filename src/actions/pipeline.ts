@@ -3,7 +3,9 @@
 import { db } from '@/lib/db';
 import { revalidatePath } from 'next/cache';
 import { runPipeline } from '@/lib/ruflo/orchestrator';
-import type { PipelineRequest, PipelineRunResult } from '@/lib/ruflo/orchestrator';
+import { evaluateHalalExecution } from '@/lib/halal-execution-gate';
+import type { PipelineRequest } from '@/lib/ruflo/orchestrator';
+import { executeAdminGuardedPipelineRun, type ExecutePipelineResult } from './pipeline-execution';
 import { logger } from '@/lib/server-log';
 import { requireAdminAction } from '@/lib/agency/action-guard';
 
@@ -62,10 +64,6 @@ export async function getRecentPipelineRuns(limit = 5): Promise<PipelineRunSumma
   }));
 }
 
-export type ExecutePipelineResult =
-  | { ok: true; run: PipelineRunResult }
-  | { ok: false; error: string };
-
 /**
  * Execute one bounded Opportunity → Product pipeline run from the UI.
  * The orchestrator owns routing, halal gates, provenance, and persistence;
@@ -74,16 +72,17 @@ export type ExecutePipelineResult =
 export async function executePipelineRun(
   input: PipelineRequest,
 ): Promise<ExecutePipelineResult> {
-  await requireAdminAction();
-  if (typeof input?.objective !== 'string' || (typeof input.opportunityId !== 'string' && input.objective.trim().length === 0)) {
-    return { ok: false, error: 'Select an opportunity or provide an objective to run the pipeline.' };
-  }
-
   try {
-    const run = await runPipeline(input);
-    revalidatePath('/pipeline');
-    revalidatePath('/');
-    return { ok: true, run };
+    const result = await executeAdminGuardedPipelineRun(input, {
+      requireAdmin: requireAdminAction,
+      evaluate: evaluateHalalExecution,
+      runPipeline,
+    });
+    if (result.ok && result.run.status !== 'BLOCKED' && result.run.status !== 'HUMAN_REVIEW') {
+      revalidatePath('/pipeline');
+      revalidatePath('/');
+    }
+    return result;
   } catch (error) {
     logger.error('Pipeline action failed', error);
     return {

@@ -44,10 +44,10 @@ export default function ValidationAgentPage() {
       });
 
       const data = await response.json();
-      if (data.success) {
+      if (data.success && response.ok) {
         setResult(data.output);
       } else {
-        setError(data.error || 'Validation execution failed');
+        setError(data.reasoning || data.error || 'Validation execution failed');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'An unknown error occurred');

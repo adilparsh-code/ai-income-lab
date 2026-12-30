@@ -190,8 +190,14 @@ function ExperimentPlanCard({ run }: { run: PipelineRunResult }) {
 function RunResultPanel({ run }: { run: PipelineRunResult }) {
   const key = statusKey(run.status);
   const style = STATUS_STYLES[key];
-  const provenanceCounts = Object.entries(run.findings.provenanceCounts);
-  const aiTotals = run.findings.aiTotals;
+  const provenanceCounts = Object.entries(run.findings.provenanceCounts ?? {});
+  const aiTotals = run.findings.aiTotals ?? {
+    liveSteps: 0,
+    fallbackSteps: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    estimatedCostUsd: 0,
+  };
 
   return (
     <div className="space-y-4">
