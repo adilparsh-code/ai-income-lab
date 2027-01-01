@@ -116,10 +116,10 @@ describe('AgentRegistry final halal gate', () => {
       assert.equal(result.error, 'HALAL_REVIEW_REQUIRED');
     } finally {
       db.opportunity.findUnique = originalFindUnique;
+      db.halalReview.findFirst = originalClearanceFindFirst;
       agent.execute = originalExecute;
     }
   });
-
 
   it('does not allow benign caller overrides to hide individual persisted opportunity risks', async () => {
     const agent = agentRegistry.getAgent('research');
@@ -193,6 +193,7 @@ describe('AgentRegistry final halal gate', () => {
     };
     const { db } = await import('@/lib/db');
     const originalFindUnique = db.opportunity.findUnique;
+    const originalClearanceFindFirst = db.halalReview.findFirst;
     db.opportunity.findUnique = (async () => {
       throw new Error('simulated database failure');
     }) as unknown as typeof db.opportunity.findUnique;
