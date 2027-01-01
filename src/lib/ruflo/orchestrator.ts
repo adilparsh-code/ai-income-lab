@@ -250,7 +250,11 @@ async function runAgentStep(
     capabilityStatus: result.capabilityStatus,
     fallbackUsed: result.fallbackUsed ?? false,
     durationMs: result.executionTime,
-    output: isRecord(result.output) ? result.output : undefined,
+    output: {
+      ...(isRecord(result.output) ? result.output : {}),
+      ...(result.error === 'HALAL_REVIEW_REQUIRED' ? { humanReviewRequired: true } : {}),
+      ...(result.error === 'HALAL_NOT_ALLOWED' ? { blocked: true } : {}),
+    },
     aiUsage: result.aiUsage ?? null,
   };
   return { stage, agentType: request.agentType, executed: true, success: result.success, note, agentResult: result, summary, durationMs: Date.now() - started };
@@ -318,7 +322,7 @@ export async function runPipeline(request: PipelineRequest): Promise<PipelineRun
     const { status, opportunityId, objective, reasoning, humanReviewRequired } = args;
     const summaries = steps.map((s) => s.summary);
     const flags = {
-      blocked: status === 'BLOCKED',
+      blocked: status === 'BLOCKED' || summaries.some((s) => s.output?.blocked === true),
       humanReviewRequired:
         humanReviewRequired ||
         summaries.some((s) => s.output?.humanReviewRequired === true),
@@ -330,7 +334,7 @@ export async function runPipeline(request: PipelineRequest): Promise<PipelineRun
     // FAILED (not PARTIAL), and any step output demanding human review
     // promotes the run to HUMAN_REVIEW.
     const aggregated = aggregateRunStatus(summaries, {
-      blocked: status === 'BLOCKED',
+      blocked: status === 'BLOCKED' || summaries.some((s) => s.output?.blocked === true),
       humanReviewRequired:
         humanReviewRequired || summaries.some((s) => s.output?.humanReviewRequired === true),
     });
@@ -410,6 +414,16 @@ export async function runPipeline(request: PipelineRequest): Promise<PipelineRun
 
   // 1. HARD HALAL GATE — deterministic screening of the objective itself.
   const halalStatus = opportunity?.halalStatus ?? 'UNKNOWN';
+  if (opportunity && !['HALAL', 'REVIEW_REQUIRED', 'NOT_ALLOWED'].includes(halalStatus)) {
+    return finalize({
+      status: 'HUMAN_REVIEW',
+      opportunityId: opportunity.id,
+      objective,
+      reasoning:
+        'Pipeline paused: the linked opportunity has no recognized halal verdict. No agent was executed and no AI provider was called.',
+      humanReviewRequired: true,
+    });
+  }
   const screen = screenForHalalCompliance(
     objective,
     '',
